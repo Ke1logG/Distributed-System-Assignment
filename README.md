@@ -1,0 +1,296 @@
+# JC4001 Distributed Systems Coursework — Federated Learning on MNIST
+
+Individual coursework implementation of **Federated Averaging (FedAvg)** on
+MNIST, with a centralized baseline and experiments on the number of clients and
+on IID versus non-IID data.
+
+> **Status (2026-11-28): work in progress.**
+> Implemented so far: CPU environment, configuration, MLP model, MNIST loading
+> and offline-data fallback. Still to come: data partitioning, centralized
+> training, FedAvg client/server logic, experiments, tests and the report.
+> Commands marked **planned** are not available yet.
+
+---
+
+## 1. Overview
+
+The project simulates a federated learning system:
+
+- a **server** holds the global model and coordinates communication rounds;
+- several **clients** each hold a local subset of MNIST and train locally;
+- after local training, clients upload only model parameters and their local
+  sample count;
+- the server aggregates the updates with FedAvg,
+  `w = Σ (n_k / N) w_k`, where `n_k` is the number of samples on client `k` and
+  `N = Σ n_k`;
+- the global model is evaluated on the fixed test set after each round.
+
+The final experiments will compare:
+
+1. **Experiment 1:** 5, 10 and 20 clients under IID data;
+2. **Experiment 2:** IID versus non-IID (2-shard) data at 10 clients;
+3. **Part 5:** federated learning versus centralized training in terms of final
+   accuracy and the number of epochs/communication rounds needed to converge.
+
+## 2. Requirements
+
+- Python 3.10 or newer (tested with Python 3.12.0)
+- CPU-only PyTorch: `torch==2.15.0+cpu`, `torchvision==0.29.2+cpu`
+- NumPy, Matplotlib, pytest
+- No GPU is required. `--device auto` can use CUDA if a compatible GPU is
+  available, but the default is CPU.
+
+The exact versions used during development are pinned in
+[`requirements.txt`](requirements.txt).
+
+## 3. Installation
+
+Create a virtual environment and install the pinned dependencies:
+
+```bash
+python -m venv .venv
+
+# Windows PowerShell
+.venv\Scripts\Activate.ps1
+# If PowerShell blocks the activation script:
+# Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+# Windows cmd
+# .venv\Scripts\activate.bat
+# macOS / Linux
+# source .venv/bin/activate
+
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
+```
+
+The `--index-url` flag is required because `requirements.txt` pins the
+`+cpu` PyTorch builds. Verify the installation with:
+
+```bash
+python -c "import torch, torchvision; print(torch.__version__, torchvision.__version__); print('cuda:', torch.cuda.is_available())"
+```
+
+Expected on a CPU-only setup:
+
+```text
+2.15.0+cpu 0.29.2+cpu
+cuda: False
+```
+
+## 4. MNIST data and offline use
+
+The project expects the standard MNIST files under:
+
+```text
+data/MNIST/raw/
+```
+
+At minimum, keep the four compressed files:
+
+```text
+train-images-idx3-ubyte.gz
+train-labels-idx1-ubyte.gz
+t10k-images-idx3-ubyte.gz
+t10k-labels-idx1-ubyte.gz
+```
+
+The loader first tries `download=False`. If the decompressed `.idx` files are
+not present, it falls back to `download=True`; when the local `.gz` files exist
+and their MD5 checksums match, torchvision extracts them **without contacting
+the network**. This means the submission can run offline with only the four
+`.gz` files.
+
+If the files are absent entirely, torchvision will download them from its
+dataset mirror on the first run.
+
+Quick data check:
+
+```bash
+python -m src.data
+```
+
+Expected output:
+
+```text
+train: 60000
+test:  10000
+sample shape: (784,)
+```
+
+`data/` is intentionally ignored by git, but the raw `.gz` files must be
+included in the submitted zip archive.
+
+## 5. Current quick checks
+
+These commands work with the current code:
+
+```bash
+# Model parameter count (expected: 235,146)
+python -m src.model
+
+# Load MNIST and report split sizes (expected: 60000 / 10000)
+python -m src.data
+```
+
+`main.py` is still a placeholder at this stage.
+
+## 6. Planned usage
+
+Once the training and experiment modules are complete, the intended interface is:
+
+```bash
+python main.py                    # smoke demo (short, default)
+python main.py --exp central      # centralized baseline
+python main.py --exp exp1         # clients: 5, 10, 20 (IID)
+python main.py --exp exp2         # IID vs 2-shard non-IID (K=10)
+python main.py --exp all          # all 15 runs
+python main.py --fast             # debug: 10 rounds, one seed
+python main.py --seed 0           # one seed
+python main.py --seeds 0 1 2      # several seeds
+python main.py --device auto      # GPU if available, otherwise CPU
+```
+
+The default run is intended to finish in under five minutes; the full set of
+experiments is expected to take roughly 15–30 minutes on a CPU. The report will
+state the exact commands used for the submitted results.
+
+## 7. Project structure
+
+```text
+Distributed_System/
+├── main.py                  # CLI entry point (planned; currently empty)
+├── src/
+│   ├── __init__.py
+│   ├── config.py            # implemented: Config dataclass + argparse
+│   ├── model.py             # implemented: MLP 784-256-128-10
+│   ├── data.py              # implemented: MNIST loading (partitioning next)
+│   ├── utils.py             # implemented: seeding, device, JSON/CSV helpers
+│   ├── client.py            # placeholder: local FedAvg client
+│   ├── server.py            # placeholder: weighted parameter aggregation
+│   ├── federated.py         # placeholder: communication-round loop
+│   ├── centralized.py       # placeholder: centralized baseline
+│   ├── metrics.py           # placeholder: loss/accuracy/class metrics
+│   ├── plotting.py          # placeholder: figures
+│   ├── experiments.py       # placeholder: experiment orchestration
+│   └── ...
+├── tests/                   # planned unit tests
+├── results/
+│   ├── metrics/             # per-round CSV files
+│   ├── figures/             # generated PNG figures
+│   ├── configs/             # resolved JSON configs + git commit
+│   └── partitions/          # cached client index lists
+├── report/                  # Part 1 PDF and final report PDF
+├── data/MNIST/raw/          # local MNIST files (git-ignored)
+├── requirements.txt
+└── README.md
+```
+
+## 8. Default configuration
+
+The defaults in `src/config.py` follow the project plan:
+
+| Setting | Default |
+|---|---|
+| Model | MLP 784 → 256 → 128 → 10, ReLU |
+| Trainable parameters | 235,146 |
+| Optimizer | SGD, momentum 0.9, lr 0.01, weight decay 0 |
+| Batch size | 64 |
+| Local epochs per round | 1 |
+| Communication rounds | 50 |
+| Seeds | 0, 1, 2 |
+| Client counts (Experiment 1) | 5, 10, 20 |
+| non-IID partition | 2 shards per client |
+| Device | CPU |
+| DataLoader workers | 0 (Windows-safe) |
+
+The model has no BatchNorm or Dropout, so FedAvg only has to aggregate
+floating-point parameters (no buffers).
+
+## 9. Reproducibility
+
+- `src.utils.seed_everything()` seeds Python, NumPy and PyTorch.
+- Client DataLoaders use a per-loader `torch.Generator` so shuffling is
+  reproducible.
+- Each run will save a resolved `config.json` together with the current git
+  commit under `results/configs/`.
+- Results will be reported as mean ± standard deviation over seeds 0, 1 and 2,
+  rather than from a single run.
+
+## 10. Results layout
+
+Generated outputs will be written to:
+
+```text
+results/
+├── metrics/       # one CSV per run, one row per communication round
+├── figures/       # accuracy/loss curves, data distributions, comparison plots
+├── configs/       # resolved experiment configuration
+└── partitions/    # cached client index lists, reused across methods
+```
+
+No experimental results are included yet; they will be generated after the
+training and experiment modules are implemented.
+
+## 11. Testing
+
+Unit tests are planned for:
+
+- weighted FedAvg aggregation with unequal sample counts;
+- aggregation not modifying the input state;
+- IID/shard partition invariants (total size, disjointness, class skew);
+- model output shape and parameter count;
+- a short smoke run.
+
+The intended command is:
+
+```bash
+pytest -q
+```
+
+The test files are currently placeholders.
+
+## 12. Troubleshooting
+
+**`ModuleNotFoundError: No module named 'torch'`**  
+The wrong Python interpreter is selected. Activate the virtual environment or
+point the IDE at `.venv/Scripts/python.exe`.
+
+**MNIST is not found**  
+Place the four `.gz` files under `data/MNIST/raw/`, or allow the first run to
+download them. The loader falls back to `download=True` when the decompressed
+`.idx` files are missing.
+
+**CUDA warning**  
+The installed PyTorch build is CPU-only, so `torch.cuda.is_available()` is
+`False`. This is expected; the project is designed to run on CPU.
+
+**DataLoader errors on Windows**  
+Keep `num_workers=0` (the default). The project does not require multiprocessing
+for this workload.
+
+## 13. Submission packaging
+
+The final zip is expected to contain:
+
+- `main.py`, `src/`, `tests/`, `requirements.txt`, `README.md`
+- `report/report.pdf` and `report/Part1_Summary.pdf`
+- `results/figures/` and `results/metrics/`
+- `data/MNIST/raw/*.gz`
+
+It should not contain `.venv/`, `.git/`, `__pycache__/`, model checkpoints or
+temporary files. The archive will be named
+`JC4001_Coursework_<StudentID>.zip`.
+
+## References
+
+- LeCun, Y., Bottou, L., Bengio, Y. and Haffner, P. (1998) 'Gradient-based
+  learning applied to document recognition', *Proceedings of the IEEE*, 86(11),
+  pp. 2278–2324.
+- McMahan, H.B., Moore, E., Ramage, D., Hampson, S. and Agüera y Arcas, B.
+  (2017) 'Communication-efficient learning of deep networks from decentralized
+  data', *Proceedings of the 20th International Conference on Artificial
+  Intelligence and Statistics (AISTATS)*, pp. 1273–1282.
+- Paszke, A., Gross, S., Massa, F., Lerer, A., Bradbury, J., Chanan, G., et al.
+  (2019) 'PyTorch: An imperative style, high-performance deep learning library',
+  *Advances in Neural Information Processing Systems (NeurIPS)*, 32,
+  pp. 8024–8035.
