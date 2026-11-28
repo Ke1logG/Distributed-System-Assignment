@@ -1,0 +1,26 @@
+# Planning document (kept locally, not part of the code repository)
+JC4001_实施计划.md
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# Data and large artefacts
+data/
+results/checkpoints/
+*.pth
+*.pt
+*.zip
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
