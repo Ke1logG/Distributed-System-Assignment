@@ -6,6 +6,8 @@ here; the non-IID shard partition will be added next.
 
 from __future__ import annotations
 
+import argparse
+import json
 import logging
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,7 +19,7 @@ from torch.utils.data import DataLoader, Dataset
 from torchvision import transforms
 from torchvision.datasets import MNIST
 
-from .utils import PROJECT_ROOT
+from .utils import PROJECT_ROOT, ensure_dir
 
 logger = logging.getLogger(__name__)
 
@@ -153,6 +155,7 @@ class ClientPartition:
     num_clients: int
     seed: int
     indices: tuple[tuple[int, ...], ...]
+    shards_per_client: int | None = None
 
     def __post_init__(self) -> None:
         # Accept lists for convenience, but store immutable tuples.
@@ -171,6 +174,8 @@ class ClientPartition:
             raise ValueError("Every client must receive at least one sample.")
         if self.total_samples == 0:
             raise ValueError("A partition must contain at least one sample.")
+        if self.shards_per_client is not None and self.shards_per_client < 1:
+            raise ValueError("shards_per_client must be positive when provided.")
 
     @property
     def sizes(self) -> tuple[int, ...]:
@@ -206,9 +211,14 @@ class ClientPartition:
         return counts
 
     def __repr__(self) -> str:
+        extra = (
+            f", shards_per_client={self.shards_per_client}"
+            if self.shards_per_client is not None
+            else ""
+        )
         return (
             f"ClientPartition(mode={self.mode!r}, num_clients={self.num_clients}, "
-            f"seed={self.seed}, sizes={self.sizes})"
+            f"seed={self.seed}, sizes={self.sizes}{extra})"
         )
 
 
@@ -343,12 +353,207 @@ def partition_shard(
         num_clients=num_clients,
         seed=seed,
         indices=tuple(client_indices),
+        shards_per_client=shards_per_client,
     )
     validate_partition(partition, num_samples=num_samples)
     return partition
 
 
+def partition_filename(mode: str, num_clients: int, seed: int) -> str:
+    """Return the canonical filename for a cached partition."""
+    return f"K{num_clients}_{mode}_seed{seed}.json"
+
+
+def save_partition(
+    partition: ClientPartition,
+    path: str | Path,
+    labels: Sequence[int] | np.ndarray | torch.Tensor | None = None,
+    num_classes: int = 10,
+) -> Path:
+    """Save a partition as compact JSON.
+
+    The label-derived class counts are optional but useful for quick checks.
+    """
+    output_path = Path(path).expanduser()
+    ensure_dir(output_path.parent)
+
+    payload = {
+        "schema_version": 1,
+        "mode": partition.mode,
+        "num_clients": partition.num_clients,
+        "seed": partition.seed,
+        "shards_per_client": partition.shards_per_client,
+        "total_samples": partition.total_samples,
+        "client_sizes": list(partition.sizes),
+        "class_counts": (
+            partition.class_counts(labels, num_classes=num_classes)
+            if labels is not None
+            else None
+        ),
+        "indices": [list(chunk) for chunk in partition.indices],
+    }
+    with output_path.open("w", encoding="utf-8") as handle:
+        json.dump(payload, handle, ensure_ascii=False, separators=(",", ":"))
+    return output_path
+
+
+def load_partition(path: str | Path) -> ClientPartition:
+    """Load and validate a partition JSON file."""
+    input_path = Path(path).expanduser()
+    with input_path.open("r", encoding="utf-8") as handle:
+        payload = json.load(handle)
+
+    version = payload.get("schema_version", 1)
+    if version != 1:
+        raise ValueError(f"Unsupported partition schema version: {version!r}")
+
+    try:
+        mode = str(payload["mode"])
+        num_clients = int(payload["num_clients"])
+        seed = int(payload["seed"])
+        indices = payload["indices"]
+    except KeyError as exc:
+        raise ValueError(f"Missing partition field: {exc.args[0]}") from exc
+
+    shards_per_client = payload.get("shards_per_client")
+    if shards_per_client is not None:
+        shards_per_client = int(shards_per_client)
+
+    partition = ClientPartition(
+        mode=mode,
+        num_clients=num_clients,
+        seed=seed,
+        indices=tuple(tuple(int(index) for index in chunk) for chunk in indices),
+        shards_per_client=shards_per_client,
+    )
+
+    total_samples = payload.get("total_samples")
+    if total_samples is not None and int(total_samples) != partition.total_samples:
+        raise ValueError(
+            f"total_samples mismatch: file says {total_samples}, "
+            f"indices contain {partition.total_samples}."
+        )
+
+    client_sizes = payload.get("client_sizes")
+    if client_sizes is not None:
+        if [int(size) for size in client_sizes] != list(partition.sizes):
+            raise ValueError("client_sizes does not match the indices.")
+
+    class_counts = payload.get("class_counts")
+    if class_counts is not None:
+        if len(class_counts) != partition.num_clients:
+            raise ValueError("class_counts does not match num_clients.")
+        for row, size in zip(class_counts, partition.sizes):
+            if sum(int(count) for count in row) != size:
+                raise ValueError("class_counts do not sum to client sizes.")
+
+    validate_partition(partition, num_samples=partition.total_samples)
+    return partition
+
+
+def prepare_partitions(
+    data_root: str | Path,
+    output_root: str | Path,
+    seeds: Sequence[int] = (0, 1, 2),
+    client_counts: Sequence[int] = (5, 10, 20),
+    non_iid_client_counts: Sequence[int] = (10,),
+    shards_per_client: int = 2,
+    num_classes: int = 10,
+) -> list[Path]:
+    """Generate the cached IID and non-IID partitions used by the experiments."""
+    train_set = load_mnist(data_root, train=True)
+    labels = train_set.targets
+    partition_dir = ensure_dir(Path(output_root).expanduser() / "partitions")
+
+    seeds = tuple(int(seed) for seed in seeds)
+    client_counts = tuple(int(k) for k in client_counts)
+    non_iid_client_counts = tuple(int(k) for k in non_iid_client_counts)
+
+    written: list[Path] = []
+    combinations = (
+        ("iid", client_counts),
+        ("shard", non_iid_client_counts),
+    )
+    for mode, counts in combinations:
+        for num_clients in counts:
+            for seed in seeds:
+                if mode == "iid":
+                    partition = partition_iid(len(train_set), num_clients, seed)
+                else:
+                    partition = partition_shard(
+                        labels,
+                        num_clients=num_clients,
+                        seed=seed,
+                        shards_per_client=shards_per_client,
+                    )
+                path = partition_dir / partition_filename(mode, num_clients, seed)
+                save_partition(partition, path, labels=labels, num_classes=num_classes)
+                written.append(path)
+                logger.info("wrote %s", path)
+
+    return written
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="MNIST data and partition utilities.")
+    parser.add_argument(
+        "--prepare",
+        action="store_true",
+        help="Write cached IID/non-IID partition JSON files.",
+    )
+    parser.add_argument(
+        "--data-root",
+        default=str(PROJECT_ROOT / "data"),
+        help="Directory containing MNIST.",
+    )
+    parser.add_argument(
+        "--out",
+        default=str(PROJECT_ROOT / "results"),
+        help="Output root for results/partitions.",
+    )
+    parser.add_argument(
+        "--seeds",
+        type=int,
+        nargs="+",
+        default=(0, 1, 2),
+        help="Seeds to generate.",
+    )
+    parser.add_argument(
+        "--client-counts",
+        type=int,
+        nargs="+",
+        default=(5, 10, 20),
+        help="Client counts for IID partitions.",
+    )
+    parser.add_argument(
+        "--non-iid-counts",
+        type=int,
+        nargs="+",
+        default=(10,),
+        help="Client counts for shard partitions.",
+    )
+    parser.add_argument(
+        "--shards-per-client",
+        type=int,
+        default=2,
+        help="Shards per client for non-IID partitions.",
+    )
+    args = parser.parse_args()
+
+    if args.prepare:
+        paths = prepare_partitions(
+            data_root=args.data_root,
+            output_root=args.out,
+            seeds=args.seeds,
+            client_counts=args.client_counts,
+            non_iid_client_counts=args.non_iid_counts,
+            shards_per_client=args.shards_per_client,
+        )
+        print(f"wrote {len(paths)} partition files to {Path(args.out) / 'partitions'}")
+        for path in paths:
+            print(f"  {path.name}")
+        raise SystemExit(0)
+
     # Quick manual check: python -m src.data
     train_set, test_set = load_mnist_datasets(PROJECT_ROOT / "data")
     print(f"train: {len(train_set)}")

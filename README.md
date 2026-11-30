@@ -6,9 +6,9 @@ on IID versus non-IID data.
 
 > **Status (2026-11-30): work in progress.**
 > Implemented so far: CPU environment, configuration, MLP model, MNIST loading,
-> offline-data fallback, a minimal `main.py` smoke check, and IID/non-IID
-> partitioners with validation and tests. Still to come: saved partition
-> indices, distribution plots, centralized training, FedAvg client/server
+> offline-data fallback, a minimal `main.py` smoke check, IID/non-IID
+> partitioners with validation and tests, and cached partition JSON generation.
+> Still to come: distribution plots, centralized training, FedAvg client/server
 > logic, the remaining tests and the report.
 > Commands marked **planned** are not available yet; `--exp
 > central/exp1/exp2/all` currently return a clear "not implemented" message.
@@ -136,10 +136,17 @@ python -m src.model
 
 # Load MNIST and report split sizes (expected: 60000 / 10000)
 python -m src.data
+
+# Generate cached partition JSON files (IID K=5/10/20; shard K=10; 12 files)
+python -m src.data --prepare
 ```
 
 `python -m src.data` also builds an IID K=10 partition and prints its client
 sizes and client-0 class counts as a quick sanity check.
+
+`python -m src.data --prepare` writes the cached partitions used by the
+experiments to `results/partitions/` (about 4.1 MB in total). Each file is
+validated again when it is loaded.
 
 `python main.py` currently performs a sanity check only; it does not train.
 Expected output includes:
@@ -188,7 +195,7 @@ Distributed_System/
 │   ├── __init__.py
 │   ├── config.py            # implemented: Config dataclass + argparse
 │   ├── model.py             # implemented: MLP 784-256-128-10
-│   ├── data.py              # implemented: MNIST loading + IID/shard partitions
+│   ├── data.py              # implemented: MNIST loading, partitions, JSON cache
 │   ├── utils.py             # implemented: seeding, device, JSON/CSV helpers
 │   ├── client.py            # placeholder: local FedAvg client
 │   ├── server.py            # placeholder: weighted parameter aggregation
@@ -203,7 +210,7 @@ Distributed_System/
 │   ├── metrics/             # per-round CSV files
 │   ├── figures/             # generated PNG figures
 │   ├── configs/             # resolved JSON configs + git commit
-│   └── partitions/          # cached client index lists
+│   └── partitions/          # cached partition JSONs (--prepare)
 ├── report/                  # Part 1 PDF and final report PDF
 ├── data/MNIST/raw/          # local MNIST files (git-ignored)
 ├── requirements.txt
@@ -254,7 +261,7 @@ results/
 ├── metrics/       # one CSV per run, one row per communication round
 ├── figures/       # accuracy/loss curves, data distributions, comparison plots
 ├── configs/       # resolved experiment configuration
-└── partitions/    # cached client index lists, reused across methods
+└── partitions/    # cached partition JSONs, reused across methods
 ```
 
 No experimental results are included yet; they will be generated after the
@@ -267,7 +274,8 @@ Current tests cover:
 - IID partition sizes, total coverage, determinism and invalid inputs;
 - non-IID shard sizes, coverage, determinism and class skew for K=5/10/20;
 - partition validation (duplicate and out-of-range indices);
-- class-count shapes and MNIST IID class proportions.
+- class-count shapes and MNIST IID class proportions;
+- JSON save/load round-trips, malformed client sizes, and batch generation.
 
 Still planned:
 
@@ -282,7 +290,7 @@ Run the tests with:
 pytest -q
 ```
 
-At the time of writing, the 18 partition tests pass.
+At the time of writing, the 22 partition tests pass.
 
 ## 12. Troubleshooting
 

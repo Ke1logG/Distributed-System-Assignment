@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import json
+
 import numpy as np
 import pytest
 
 from src.data import (
     ClientPartition,
     load_mnist,
+    load_partition,
+    partition_filename,
     partition_iid,
     partition_shard,
+    prepare_partitions,
+    save_partition,
     validate_partition,
 )
 from src.utils import PROJECT_ROOT
@@ -188,3 +194,76 @@ def test_shard_mnist_properties() -> None:
         for client_counts in counts:
             top_two = sum(sorted(client_counts, reverse=True)[:2])
             assert top_two / sum(client_counts) >= 0.5
+
+
+def test_save_load_iid_roundtrip(tmp_path) -> None:
+    partition = partition_iid(100, num_clients=4, seed=0)
+    labels = np.repeat(np.arange(10), 10)
+    path = tmp_path / partition_filename("iid", 4, 0)
+
+    saved = save_partition(partition, path, labels=labels)
+    assert saved == path
+
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["schema_version"] == 1
+    assert payload["mode"] == "iid"
+    assert payload["num_clients"] == 4
+    assert payload["seed"] == 0
+    assert payload["shards_per_client"] is None
+    assert payload["total_samples"] == 100
+    assert payload["client_sizes"] == [25, 25, 25, 25]
+    assert len(payload["class_counts"]) == 4
+
+    loaded = load_partition(path)
+    assert loaded.mode == "iid"
+    assert loaded.num_clients == 4
+    assert loaded.seed == 0
+    assert loaded.indices == partition.indices
+
+
+def test_save_load_shard_roundtrip(tmp_path) -> None:
+    labels = np.array([0] * 10 + [1] * 10 + [2] * 10 + [3] * 10)
+    partition = partition_shard(labels, num_clients=2, seed=0)
+    path = tmp_path / partition_filename("shard", 2, 0)
+
+    save_partition(partition, path, labels=labels)
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["shards_per_client"] == 2
+
+    loaded = load_partition(path)
+    assert loaded.mode == "shard"
+    assert loaded.shards_per_client == 2
+    assert loaded.indices == partition.indices
+
+
+def test_load_partition_rejects_bad_client_sizes(tmp_path) -> None:
+    partition = partition_iid(100, num_clients=4, seed=0)
+    path = tmp_path / "bad_partition.json"
+    save_partition(partition, path)
+
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["client_sizes"][0] += 1
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(ValueError):
+        load_partition(path)
+
+
+def test_prepare_partitions(tmp_path) -> None:
+    paths = prepare_partitions(
+        data_root=PROJECT_ROOT / "data",
+        output_root=tmp_path,
+        seeds=(0,),
+        client_counts=(5,),
+        non_iid_client_counts=(10,),
+        shards_per_client=2,
+    )
+
+    assert {path.name for path in paths} == {
+        "K5_iid_seed0.json",
+        "K10_shard_seed0.json",
+    }
+    for path in paths:
+        partition = load_partition(path)
+        validate_partition(partition, num_samples=60000)
+        assert partition.total_samples == 60000
