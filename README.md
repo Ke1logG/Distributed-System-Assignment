@@ -6,11 +6,12 @@ on IID versus non-IID data.
 
 > **Status (2026-11-30): work in progress.**
 > Implemented so far: CPU environment, configuration, MLP model, MNIST loading,
-> offline-data fallback and a minimal `main.py` smoke check. Still to come:
-> data partitioning, centralized training, FedAvg client/server logic,
-> experiments, tests and the report. Commands marked **planned** are not
-> available yet; `--exp central/exp1/exp2/all` currently return a clear
-> "not implemented" message.
+> offline-data fallback, a minimal `main.py` smoke check, and the IID
+> partitioner with validation and tests. Still to come: non-IID shard
+> partitioning, saved partition indices, distribution plots, centralized
+> training, FedAvg client/server logic, the remaining tests and the report.
+> Commands marked **planned** are not available yet; `--exp
+> central/exp1/exp2/all` currently return a clear "not implemented" message.
 
 ---
 
@@ -137,6 +138,9 @@ python -m src.model
 python -m src.data
 ```
 
+`python -m src.data` also builds an IID K=10 partition and prints its client
+sizes and client-0 class counts as a quick sanity check.
+
 `python main.py` currently performs a sanity check only; it does not train.
 Expected output includes:
 
@@ -184,7 +188,7 @@ Distributed_System/
 │   ├── __init__.py
 │   ├── config.py            # implemented: Config dataclass + argparse
 │   ├── model.py             # implemented: MLP 784-256-128-10
-│   ├── data.py              # implemented: MNIST loading (partitioning next)
+│   ├── data.py              # implemented: MNIST loading + IID partition (shard next)
 │   ├── utils.py             # implemented: seeding, device, JSON/CSV helpers
 │   ├── client.py            # placeholder: local FedAvg client
 │   ├── server.py            # placeholder: weighted parameter aggregation
@@ -254,21 +258,27 @@ training and experiment modules are implemented.
 
 ## 11. Testing
 
-Unit tests are planned for:
+Current tests cover:
+
+- IID partition sizes, total coverage, determinism and invalid inputs;
+- partition validation (duplicate and out-of-range indices);
+- class-count shapes and MNIST IID class proportions.
+
+Still planned:
 
 - weighted FedAvg aggregation with unequal sample counts;
 - aggregation not modifying the input state;
-- IID/shard partition invariants (total size, disjointness, class skew);
+- non-IID shard invariants;
 - model output shape and parameter count;
 - a short smoke run.
 
-The intended command is:
+Run the tests with:
 
 ```bash
 pytest -q
 ```
 
-The test files are currently placeholders.
+At the time of writing, the 10 partition tests pass.
 
 ## 12. Troubleshooting
 

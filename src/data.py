@@ -1,14 +1,17 @@
-"""MNIST loading utilities.
+"""MNIST loading and client-partition utilities.
 
-This module only handles loading and batching the dataset. Client partitioning
-(IID and non-IID shards) is added in the next step.
+The loader handles offline-first data access. The IID partition is implemented
+here; the non-IID shard partition will be added next.
 """
 
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Sequence
 
+import numpy as np
 import torch
 from torch.utils.data import DataLoader, Dataset
 from torchvision import transforms
@@ -126,6 +129,156 @@ def make_loader(
     )
 
 
+@dataclass(frozen=True)
+class ClientPartition:
+    """Immutable mapping from a client id to dataset indices."""
+
+    mode: str
+    num_clients: int
+    seed: int
+    indices: tuple[tuple[int, ...], ...]
+
+    def __post_init__(self) -> None:
+        # Accept lists for convenience, but store immutable tuples.
+        object.__setattr__(
+            self,
+            "indices",
+            tuple(tuple(int(index) for index in chunk) for chunk in self.indices),
+        )
+        if self.mode not in {"iid", "shard"}:
+            raise ValueError(f"Unknown partition mode: {self.mode!r}")
+        if self.num_clients != len(self.indices):
+            raise ValueError(
+                "num_clients does not match the number of client index lists."
+            )
+        if any(len(chunk) == 0 for chunk in self.indices):
+            raise ValueError("Every client must receive at least one sample.")
+        if self.total_samples == 0:
+            raise ValueError("A partition must contain at least one sample.")
+
+    @property
+    def sizes(self) -> tuple[int, ...]:
+        return tuple(len(chunk) for chunk in self.indices)
+
+    @property
+    def total_samples(self) -> int:
+        return sum(len(chunk) for chunk in self.indices)
+
+    def class_counts(
+        self,
+        labels: Sequence[int] | np.ndarray | torch.Tensor,
+        num_classes: int = 10,
+    ) -> list[list[int]]:
+        """Count each class for every client.
+
+        Args:
+            labels: Label for every dataset index, e.g. ``train_set.targets``.
+            num_classes: Number of classes in the label space.
+        """
+        if isinstance(labels, torch.Tensor):
+            labels_array = labels.detach().cpu().numpy()
+        else:
+            labels_array = np.asarray(labels)
+
+        if labels_array.ndim != 1:
+            raise ValueError("labels must be a one-dimensional sequence.")
+        if labels_array.size == 0:
+            raise ValueError("labels must not be empty.")
+        if int(labels_array.min()) < 0 or int(labels_array.max()) >= num_classes:
+            raise ValueError("labels contain values outside [0, num_classes).")
+
+        counts: list[list[int]] = []
+        for chunk in self.indices:
+            if chunk and max(chunk) >= labels_array.size:
+                raise ValueError("An index is outside the labels array.")
+            chunk_array = np.fromiter(chunk, dtype=np.int64, count=len(chunk))
+            counts.append(
+                np.bincount(labels_array[chunk_array], minlength=num_classes).tolist()
+            )
+        return counts
+
+    def __repr__(self) -> str:
+        return (
+            f"ClientPartition(mode={self.mode!r}, num_clients={self.num_clients}, "
+            f"seed={self.seed}, sizes={self.sizes})"
+        )
+
+
+def validate_partition(
+    partition: ClientPartition,
+    num_samples: int | None = None,
+) -> None:
+    """Validate index range, uniqueness and (optionally) full coverage."""
+    if partition.num_clients != len(partition.indices):
+        raise ValueError("num_clients does not match the index lists.")
+    if partition.total_samples == 0:
+        raise ValueError("The partition is empty.")
+
+    if num_samples is not None:
+        if num_samples < 1:
+            raise ValueError("num_samples must be positive.")
+        if partition.total_samples != num_samples:
+            raise ValueError(
+                f"Expected {num_samples} samples in total, got {partition.total_samples}."
+            )
+
+        seen = np.zeros(num_samples, dtype=bool)
+        for chunk in partition.indices:
+            indices = np.asarray(chunk, dtype=np.int64)
+            if indices.ndim != 1 or indices.size == 0:
+                raise ValueError("Each client must have a one-dimensional index list.")
+            if indices.min() < 0 or indices.max() >= num_samples:
+                raise ValueError("An index is outside [0, num_samples).")
+            if seen[indices].any():
+                raise ValueError("The same index occurs more than once.")
+            seen[indices] = True
+        if not bool(seen.all()):
+            raise ValueError("The partition does not cover every sample.")
+        return
+
+    flat = np.fromiter(
+        (index for chunk in partition.indices for index in chunk),
+        dtype=np.int64,
+    )
+    if flat.min() < 0:
+        raise ValueError("Indices must be non-negative.")
+    if np.unique(flat).size != flat.size:
+        raise ValueError("The same index occurs more than once.")
+
+
+def partition_iid(
+    num_samples: int,
+    num_clients: int,
+    seed: int,
+) -> ClientPartition:
+    """Partition ``num_samples`` indices into IID client subsets.
+
+    The permutation uses a dedicated ``numpy`` generator seeded with ``seed``;
+    it deliberately does not touch PyTorch's global RNG, so data partitioning
+    cannot change model initialisation or shuffling.
+    """
+    if num_samples < 1:
+        raise ValueError("num_samples must be positive.")
+    if num_clients < 1:
+        raise ValueError("num_clients must be positive.")
+    if num_clients > num_samples:
+        raise ValueError("num_clients cannot exceed num_samples.")
+
+    rng = np.random.default_rng(seed)
+    permuted = rng.permutation(num_samples)
+    chunks = np.array_split(permuted, num_clients)
+    indices = tuple(tuple(int(index) for index in chunk) for chunk in chunks)
+
+    partition = ClientPartition(
+        mode="iid",
+        num_clients=num_clients,
+        seed=seed,
+        indices=indices,
+    )
+    validate_partition(partition, num_samples=num_samples)
+    return partition
+
+
 if __name__ == "__main__":
     # Quick manual check: python -m src.data
     train_set, test_set = load_mnist_datasets(PROJECT_ROOT / "data")
@@ -133,3 +286,8 @@ if __name__ == "__main__":
     print(f"test:  {len(test_set)}")
     print(f"sample shape: {tuple(train_set[0][0].shape)}")
     print(f"sample label: {train_set[0][1]}")
+
+    iid = partition_iid(len(train_set), num_clients=10, seed=0)
+    validate_partition(iid, num_samples=len(train_set))
+    print(f"iid K=10 sizes: {iid.sizes[:3]} ... total={iid.total_samples}")
+    print(f"iid K=10 client 0 class counts: {iid.class_counts(train_set.targets)[0]}")
