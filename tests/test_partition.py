@@ -9,6 +9,7 @@ from src.data import (
     ClientPartition,
     load_mnist,
     partition_iid,
+    partition_shard,
     validate_partition,
 )
 from src.utils import PROJECT_ROOT
@@ -103,3 +104,87 @@ def test_iid_mnist_class_proportions() -> None:
             for class_id, count in enumerate(client_counts):
                 expected = expected_per_class[class_id]
                 assert 0.5 * expected <= count <= 1.5 * expected
+
+
+def test_shard_synthetic_exact_two_classes() -> None:
+    labels = np.array([0] * 10 + [1] * 10 + [2] * 10 + [3] * 10)
+    partition = partition_shard(labels, num_clients=2, seed=0)
+
+    assert partition.mode == "shard"
+    assert partition.sizes == (20, 20)
+    validate_partition(partition, num_samples=40)
+
+    counts = partition.class_counts(labels)
+    for client_counts in counts:
+        assert sum(client_counts) == 20
+        assert sum(count > 0 for count in client_counts) == 2
+
+
+def test_shard_is_deterministic() -> None:
+    labels = np.repeat(np.arange(10), 10)
+    first = partition_shard(labels, num_clients=5, seed=7)
+    second = partition_shard(labels, num_clients=5, seed=7)
+    different = partition_shard(labels, num_clients=5, seed=8)
+    assert first.indices == second.indices
+    assert first.indices != different.indices
+
+
+@pytest.mark.parametrize(
+    ("num_clients", "shards_per_client"),
+    [(0, 2), (2, 0), (20, 2)],
+)
+def test_shard_rejects_invalid_configuration(
+    num_clients: int,
+    shards_per_client: int,
+) -> None:
+    with pytest.raises(ValueError):
+        partition_shard(
+            np.arange(20),
+            num_clients=num_clients,
+            seed=0,
+            shards_per_client=shards_per_client,
+        )
+
+
+def test_shard_rejects_non_divisible_dataset() -> None:
+    with pytest.raises(ValueError):
+        partition_shard(np.arange(10), num_clients=2, seed=0)
+
+
+def test_shard_rejects_empty_labels() -> None:
+    with pytest.raises(ValueError):
+        partition_shard(np.array([]), num_clients=1, seed=0)
+
+
+def test_shard_mnist_properties() -> None:
+    train_set = load_mnist(PROJECT_ROOT / "data", train=True)
+    labels = train_set.targets
+
+    for num_clients in (5, 10, 20):
+        partition = partition_shard(labels, num_clients=num_clients, seed=0)
+        validate_partition(partition, num_samples=len(train_set))
+        assert all(size == len(train_set) // num_clients for size in partition.sizes)
+
+        counts = partition.class_counts(labels)
+        classes_per_client = [sum(count > 0 for count in row) for row in counts]
+
+        assert min(classes_per_client) >= 1
+        # With 2 shards per client, a shard can straddle at most two classes
+        # when the shard is smaller than every class (K=10/20). For K=5 the
+        # shard is 6000 and some classes are smaller, so a shard can touch
+        # three classes and a client can see up to six.
+        max_classes = 6 if num_clients == 5 else 4
+        assert max(classes_per_client) <= max_classes
+        if num_clients >= 10:
+            assert any(count <= 2 for count in classes_per_client)
+        else:
+            # With 6000-sample shards, a shard can touch three classes, so a
+            # K=5 client can see more than two classes; at least one client
+            # should still be close to the two-class behaviour.
+            assert any(count <= 3 for count in classes_per_client)
+
+        # The partition should still be strongly skewed: the top two classes
+        # cover at least half of each client's data.
+        for client_counts in counts:
+            top_two = sum(sorted(client_counts, reverse=True)[:2])
+            assert top_two / sum(client_counts) >= 0.5

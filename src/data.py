@@ -31,6 +31,22 @@ def _flatten(tensor: torch.Tensor) -> torch.Tensor:
     return tensor.view(-1)
 
 
+def _labels_to_numpy(
+    labels: Sequence[int] | np.ndarray | torch.Tensor,
+) -> np.ndarray:
+    """Convert labels from a list/NumPy array/torch tensor to a 1-D NumPy array."""
+    if isinstance(labels, torch.Tensor):
+        labels_array = labels.detach().cpu().numpy()
+    else:
+        labels_array = np.asarray(labels)
+
+    if labels_array.ndim != 1:
+        raise ValueError("labels must be a one-dimensional sequence.")
+    if labels_array.size == 0:
+        raise ValueError("labels must not be empty.")
+    return labels_array
+
+
 def build_transform(flatten: bool = True) -> transforms.Compose:
     """Build the standard MNIST transform.
 
@@ -175,15 +191,7 @@ class ClientPartition:
             labels: Label for every dataset index, e.g. ``train_set.targets``.
             num_classes: Number of classes in the label space.
         """
-        if isinstance(labels, torch.Tensor):
-            labels_array = labels.detach().cpu().numpy()
-        else:
-            labels_array = np.asarray(labels)
-
-        if labels_array.ndim != 1:
-            raise ValueError("labels must be a one-dimensional sequence.")
-        if labels_array.size == 0:
-            raise ValueError("labels must not be empty.")
+        labels_array = _labels_to_numpy(labels)
         if int(labels_array.min()) < 0 or int(labels_array.max()) >= num_classes:
             raise ValueError("labels contain values outside [0, num_classes).")
 
@@ -279,6 +287,67 @@ def partition_iid(
     return partition
 
 
+def partition_shard(
+    labels: Sequence[int] | np.ndarray | torch.Tensor,
+    num_clients: int,
+    seed: int,
+    shards_per_client: int = 2,
+) -> ClientPartition:
+    """Create a non-IID partition using the sorted-shard method.
+
+    Indices are sorted by label, divided into ``num_clients *
+    shards_per_client`` equal shards, and each client receives
+    ``shards_per_client`` shards. This follows the pathological MNIST
+    partition used by McMahan et al. (2017).
+
+    Shard boundaries can fall inside a class when class counts are not
+    multiples of the shard size, so a client may receive samples from more
+    than ``shards_per_client`` classes. For the MNIST K=10/20 settings a
+    shard is smaller than every class, so it touches at most two classes; for
+    K=5 the 6000-sample shards can touch three classes. This is expected and
+    is why the report describes the partition as highly skewed rather than
+    exactly two-class.
+    """
+    labels_array = _labels_to_numpy(labels)
+    num_samples = int(labels_array.size)
+
+    if num_clients < 1:
+        raise ValueError("num_clients must be positive.")
+    if shards_per_client < 1:
+        raise ValueError("shards_per_client must be positive.")
+
+    total_shards = num_clients * shards_per_client
+    if total_shards > num_samples:
+        raise ValueError("num_clients * shards_per_client cannot exceed num_samples.")
+    if num_samples % total_shards != 0:
+        raise ValueError(
+            "num_samples must be divisible by "
+            "num_clients * shards_per_client for equal-sized shards."
+        )
+
+    sorted_indices = np.argsort(labels_array, kind="stable")
+    shards = np.array_split(sorted_indices, total_shards)
+
+    rng = np.random.default_rng(seed)
+    shard_order = rng.permutation(total_shards)
+
+    client_indices: list[tuple[int, ...]] = []
+    for client_id in range(num_clients):
+        start = client_id * shards_per_client
+        assigned = shard_order[start:start + shards_per_client]
+        client_chunk = np.concatenate([shards[shard_id] for shard_id in assigned])
+        client_indices.append(tuple(int(index) for index in client_chunk))
+
+    partition = ClientPartition(
+        mode="shard",
+        num_clients=num_clients,
+        seed=seed,
+        indices=tuple(client_indices),
+    )
+    validate_partition(partition, num_samples=num_samples)
+    return partition
+
+
 if __name__ == "__main__":
     # Quick manual check: python -m src.data
     train_set, test_set = load_mnist_datasets(PROJECT_ROOT / "data")
@@ -291,3 +360,13 @@ if __name__ == "__main__":
     validate_partition(iid, num_samples=len(train_set))
     print(f"iid K=10 sizes: {iid.sizes[:3]} ... total={iid.total_samples}")
     print(f"iid K=10 client 0 class counts: {iid.class_counts(train_set.targets)[0]}")
+
+    shard = partition_shard(train_set.targets, num_clients=10, seed=0)
+    validate_partition(shard, num_samples=len(train_set))
+    shard_counts = shard.class_counts(train_set.targets)
+    print(f"shard K=10 sizes: {shard.sizes[:3]} ... total={shard.total_samples}")
+    print(f"shard K=10 client 0 class counts: {shard_counts[0]}")
+    print(
+        "shard K=10 classes per client: "
+        f"{[sum(1 for count in row if count > 0) for row in shard_counts]}"
+    )

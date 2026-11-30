@@ -6,10 +6,10 @@ on IID versus non-IID data.
 
 > **Status (2026-11-30): work in progress.**
 > Implemented so far: CPU environment, configuration, MLP model, MNIST loading,
-> offline-data fallback, a minimal `main.py` smoke check, and the IID
-> partitioner with validation and tests. Still to come: non-IID shard
-> partitioning, saved partition indices, distribution plots, centralized
-> training, FedAvg client/server logic, the remaining tests and the report.
+> offline-data fallback, a minimal `main.py` smoke check, and IID/non-IID
+> partitioners with validation and tests. Still to come: saved partition
+> indices, distribution plots, centralized training, FedAvg client/server
+> logic, the remaining tests and the report.
 > Commands marked **planned** are not available yet; `--exp
 > central/exp1/exp2/all` currently return a clear "not implemented" message.
 
@@ -188,7 +188,7 @@ Distributed_System/
 │   ├── __init__.py
 │   ├── config.py            # implemented: Config dataclass + argparse
 │   ├── model.py             # implemented: MLP 784-256-128-10
-│   ├── data.py              # implemented: MNIST loading + IID partition (shard next)
+│   ├── data.py              # implemented: MNIST loading + IID/shard partitions
 │   ├── utils.py             # implemented: seeding, device, JSON/CSV helpers
 │   ├── client.py            # placeholder: local FedAvg client
 │   ├── server.py            # placeholder: weighted parameter aggregation
@@ -198,7 +198,7 @@ Distributed_System/
 │   ├── plotting.py          # placeholder: figures
 │   ├── experiments.py       # placeholder: experiment orchestration
 │   └── ...
-├── tests/                   # planned unit tests
+├── tests/                   # unit tests (partition tests implemented)
 ├── results/
 │   ├── metrics/             # per-round CSV files
 │   ├── figures/             # generated PNG figures
@@ -231,6 +231,10 @@ The defaults in `src/config.py` follow the project plan:
 The model has no BatchNorm or Dropout, so FedAvg only has to aggregate
 floating-point parameters (no buffers).
 
+With the standard sorted-shard method, shard boundaries can fall inside a
+class. At K=10 each client receives 6000 samples and usually sees 2–3 classes
+(at most 4), rather than exactly two; the partition is still strongly skewed.
+
 ## 9. Reproducibility
 
 - `src.utils.seed_everything()` seeds Python, NumPy and PyTorch.
@@ -261,6 +265,7 @@ training and experiment modules are implemented.
 Current tests cover:
 
 - IID partition sizes, total coverage, determinism and invalid inputs;
+- non-IID shard sizes, coverage, determinism and class skew for K=5/10/20;
 - partition validation (duplicate and out-of-range indices);
 - class-count shapes and MNIST IID class proportions.
 
@@ -268,7 +273,6 @@ Still planned:
 
 - weighted FedAvg aggregation with unequal sample counts;
 - aggregation not modifying the input state;
-- non-IID shard invariants;
 - model output shape and parameter count;
 - a short smoke run.
 
@@ -278,7 +282,7 @@ Run the tests with:
 pytest -q
 ```
 
-At the time of writing, the 10 partition tests pass.
+At the time of writing, the 18 partition tests pass.
 
 ## 12. Troubleshooting
 
