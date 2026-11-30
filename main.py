@@ -74,9 +74,23 @@ def main(argv: list[str] | None = None) -> int:
     if config.exp == "smoke":
         return run_smoke(config)
 
+    if config.exp == "central":
+        from src.centralized import train_centralized
+
+        results = train_centralized(config)
+        for result in results:
+            print(
+                f"central seed {result['seed']}: "
+                f"final_test_acc={result['final_test_acc']:.4f} "
+                f"best_test_acc={result['best_test_acc']:.4f} "
+                f"epochs={result['epochs']} "
+                f"csv={result['csv_path']}"
+            )
+        return 0
+
     logger.error(
         "Experiment %r is not implemented yet. "
-        "Only the default smoke check is available at this stage.",
+        "Only smoke and centralized runs are available at this stage.",
         config.exp,
     )
     return 2

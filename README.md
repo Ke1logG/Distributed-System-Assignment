@@ -7,11 +7,12 @@ on IID versus non-IID data.
 > **Status (2026-11-30): work in progress.**
 > Implemented so far: CPU environment, configuration, MLP model, MNIST loading,
 > offline-data fallback, a minimal `main.py` smoke check, IID/non-IID
-> partitioners with validation and tests, cached partition JSON generation and
-> partition distribution figures. Still to come: centralized training, FedAvg
-> client/server logic, the remaining tests and the report.
-> Commands marked **planned** are not available yet; `--exp
-> central/exp1/exp2/all` currently return a clear "not implemented" message.
+> partitioners with validation and tests, cached partition JSON generation,
+> partition distribution figures and the centralized training loop with
+> per-epoch CSV output. Still to come: 3-seed centralized curves, FedAvg
+> client/server logic, the full experiments and the report.
+> `--exp exp1/exp2/all` currently return a clear "not implemented" message;
+> smoke and centralized runs are available.
 
 ---
 
@@ -167,31 +168,36 @@ Batch:            (64, 784) -> logits (64, 10)
 
 ## 6. Usage (current and planned)
 
-The default command is available now:
+The default command and the centralized baseline are available now:
 
 ```bash
-python main.py                    # smoke check (short, default)
+python main.py                                      # smoke check (short, default)
+python main.py --exp central --seed 0 --train-epochs 1   # one-epoch check
+python main.py --exp central                        # 3 seeds x 50 epochs
+python main.py --fast                               # debug: 10 rounds, one seed
+python main.py --seed 0                             # one seed
+python main.py --seeds 0 1 2                        # several seeds
+python main.py --device auto                        # GPU if available, otherwise CPU
 ```
 
-Once the training and experiment modules are complete, the intended interface
-will be:
+Once the federated experiment modules are complete, the intended interface will
+also include:
 
 ```bash
-python main.py --exp central      # centralized baseline
 python main.py --exp exp1         # clients: 5, 10, 20 (IID)
 python main.py --exp exp2         # IID vs 2-shard non-IID (K=10)
 python main.py --exp all          # all 15 runs
-python main.py --fast             # debug: 10 rounds, one seed
-python main.py --seed 0           # one seed
-python main.py --seeds 0 1 2      # several seeds
-python main.py --device auto      # GPU if available, otherwise CPU
 ```
 
-At the moment, `--exp central`, `--exp exp1`, `--exp exp2` and `--exp all` exit
-with a clear "not implemented" message. The default smoke check is intended to
-finish in under five minutes; the full set of experiments is expected to take
-roughly 15–30 minutes on a CPU. The report will state the exact commands used
-for the submitted results.
+At the moment, `--exp exp1`, `--exp exp2` and `--exp all` exit with a clear
+"not implemented" message. The default smoke check is intended to finish in
+under five minutes.
+
+On the CPU used for development, one centralized epoch with batch size 64 takes
+about 25 seconds, so the default 50-epoch run is roughly 20 minutes per seed.
+The full 15-run suite is therefore several hours; `--fast` or a reduced epoch
+count is recommended for quick checks. The report will state the exact settings
+used for the submitted results.
 
 ## 7. Project structure
 
@@ -207,12 +213,12 @@ Distributed_System/
 │   ├── client.py            # placeholder: local FedAvg client
 │   ├── server.py            # placeholder: weighted parameter aggregation
 │   ├── federated.py         # placeholder: communication-round loop
-│   ├── centralized.py       # placeholder: centralized baseline
-│   ├── metrics.py           # placeholder: loss/accuracy/class metrics
+│   ├── centralized.py       # implemented: centralized training loop
+│   ├── metrics.py           # implemented: loss and accuracy
 │   ├── plotting.py          # implemented: partition distribution figures
 │   ├── experiments.py       # placeholder: experiment orchestration
 │   └── ...
-├── tests/                   # unit tests (partition tests implemented)
+├── tests/                   # unit tests (partitions, plots, baseline)
 ├── results/
 │   ├── metrics/             # per-round CSV files
 │   ├── figures/             # generated PNG figures
@@ -286,8 +292,10 @@ results/figures/partition_noniid_K10.png
 results/figures/partition_distributions.png   # 2x2 combined
 ```
 
-No training metrics are included yet; they will be generated after the
-centralized and federated training modules are implemented.
+A one-epoch centralized run has already written
+`results/metrics/central_seed0.csv` and `results/configs/central_seed0.json`.
+Full multi-seed and federated results will be added after the remaining
+training modules are implemented.
 
 ## 11. Testing
 
@@ -298,7 +306,9 @@ Current tests cover:
 - partition validation (duplicate and out-of-range indices);
 - class-count shapes and MNIST IID class proportions;
 - JSON save/load round-trips, malformed client sizes, and batch generation;
-- plotting helpers and partition-file figure generation.
+- plotting helpers and partition-file figure generation;
+- evaluation metrics and one centralised training epoch;
+- a short end-to-end centralized run with CSV/config output.
 
 Still planned:
 
@@ -313,7 +323,8 @@ Run the tests with:
 pytest -q
 ```
 
-At the time of writing, the 26 partition and plotting tests pass.
+At the time of writing, the 30 tests pass; the one-epoch centralized integration
+test accounts for most of the runtime.
 
 ## 12. Troubleshooting
 

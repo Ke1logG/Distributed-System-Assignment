@@ -1,0 +1,2 @@
+run_id,exp,seed,epoch,train_loss,train_acc,test_loss,test_acc,epoch_time_s,cum_time_s,n_train,n_test,lr,batch_size,model_params
+central_seed0,central,0,1,0.3133168208062649,0.90885,0.1263593379408121,0.9598,24.806151700000555,24.807082599998466,60000,10000,0.01,64,235146
