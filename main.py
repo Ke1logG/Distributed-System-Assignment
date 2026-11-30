@@ -1,0 +1,86 @@
+"""Command-line entry point for the JC4001 FedAvg project.
+
+At this stage the only implemented experiment is ``smoke``: it verifies that
+the configuration, model and MNIST pipeline work end to end without training.
+The centralized baseline and the federated experiments will be wired in later.
+"""
+
+from __future__ import annotations
+
+import logging
+
+import torch
+
+from src.config import Config, parse_config
+from src.data import load_mnist_datasets, make_loader
+from src.model import build_model, count_parameters
+from src.utils import configure_logging, resolve_device, seed_everything
+
+logger = logging.getLogger(__name__)
+
+
+def run_smoke(config: Config) -> int:
+    """Run a short end-to-end sanity check (no training yet).
+
+    The check builds the model, loads both MNIST splits and performs one
+    forward pass. It intentionally does not update any parameters.
+    """
+    device = resolve_device(config.device)
+    seed_everything(config.seeds[0])
+
+    model = build_model(
+        input_dim=config.input_dim,
+        hidden_dims=config.hidden_dims,
+        num_classes=config.num_classes,
+    ).to(device)
+    n_params = count_parameters(model)
+
+    train_set, test_set = load_mnist_datasets(config.data_root)
+    loader = make_loader(
+        train_set,
+        batch_size=config.batch_size,
+        shuffle=False,
+        seed=config.seeds[0],
+        num_workers=config.num_workers,
+    )
+    images, labels = next(iter(loader))
+
+    model.eval()
+    with torch.no_grad():
+        logits = model(images.to(device))
+
+    print(f"Experiment:       {config.exp}")
+    print(f"Seeds:            {config.seeds}")
+    print(f"Device:           {device}")
+    print(f"Model parameters: {n_params:,}")
+    print(f"Train samples:    {len(train_set):,}")
+    print(f"Test samples:     {len(test_set):,}")
+    print(f"Batch:            {tuple(images.shape)} -> logits {tuple(logits.shape)}")
+    print(f"Batch labels:     {tuple(labels[:8].tolist())} ...")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Parse arguments, configure logging and dispatch the requested run."""
+    config = parse_config(argv)
+    configure_logging(config.log_level)
+    logger.info(
+        "Configuration: exp=%s seeds=%s device=%s",
+        config.exp,
+        config.seeds,
+        config.device,
+    )
+
+    if config.exp == "smoke":
+        return run_smoke(config)
+
+    logger.error(
+        "Experiment %r is not implemented yet. "
+        "Only the default smoke check is available at this stage.",
+        config.exp,
+    )
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

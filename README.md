@@ -4,11 +4,13 @@ Individual coursework implementation of **Federated Averaging (FedAvg)** on
 MNIST, with a centralized baseline and experiments on the number of clients and
 on IID versus non-IID data.
 
-> **Status (2026-11-28): work in progress.**
-> Implemented so far: CPU environment, configuration, MLP model, MNIST loading
-> and offline-data fallback. Still to come: data partitioning, centralized
-> training, FedAvg client/server logic, experiments, tests and the report.
-> Commands marked **planned** are not available yet.
+> **Status (2026-11-30): work in progress.**
+> Implemented so far: CPU environment, configuration, MLP model, MNIST loading,
+> offline-data fallback and a minimal `main.py` smoke check. Still to come:
+> data partitioning, centralized training, FedAvg client/server logic,
+> experiments, tests and the report. Commands marked **planned** are not
+> available yet; `--exp central/exp1/exp2/all` currently return a clear
+> "not implemented" message.
 
 ---
 
@@ -125,6 +127,9 @@ included in the submitted zip archive.
 These commands work with the current code:
 
 ```bash
+# End-to-end smoke check: config + model + MNIST + one forward pass
+python main.py
+
 # Model parameter count (expected: 235,146)
 python -m src.model
 
@@ -132,14 +137,28 @@ python -m src.model
 python -m src.data
 ```
 
-`main.py` is still a placeholder at this stage.
+`python main.py` currently performs a sanity check only; it does not train.
+Expected output includes:
 
-## 6. Planned usage
+```text
+Model parameters: 235,146
+Train samples:    60,000
+Test samples:     10,000
+Batch:            (64, 784) -> logits (64, 10)
+```
 
-Once the training and experiment modules are complete, the intended interface is:
+## 6. Usage (current and planned)
+
+The default command is available now:
 
 ```bash
-python main.py                    # smoke demo (short, default)
+python main.py                    # smoke check (short, default)
+```
+
+Once the training and experiment modules are complete, the intended interface
+will be:
+
+```bash
 python main.py --exp central      # centralized baseline
 python main.py --exp exp1         # clients: 5, 10, 20 (IID)
 python main.py --exp exp2         # IID vs 2-shard non-IID (K=10)
@@ -150,15 +169,17 @@ python main.py --seeds 0 1 2      # several seeds
 python main.py --device auto      # GPU if available, otherwise CPU
 ```
 
-The default run is intended to finish in under five minutes; the full set of
-experiments is expected to take roughly 15–30 minutes on a CPU. The report will
-state the exact commands used for the submitted results.
+At the moment, `--exp central`, `--exp exp1`, `--exp exp2` and `--exp all` exit
+with a clear "not implemented" message. The default smoke check is intended to
+finish in under five minutes; the full set of experiments is expected to take
+roughly 15–30 minutes on a CPU. The report will state the exact commands used
+for the submitted results.
 
 ## 7. Project structure
 
 ```text
 Distributed_System/
-├── main.py                  # CLI entry point (planned; currently empty)
+├── main.py                  # CLI entry point (smoke check implemented)
 ├── src/
 │   ├── __init__.py
 │   ├── config.py            # implemented: Config dataclass + argparse
