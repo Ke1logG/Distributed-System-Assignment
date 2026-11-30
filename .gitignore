@@ -2,6 +2,9 @@
 JC4001_实施计划.md
 项目备注.md
 
+# No .gitkeep placeholders; output directories are created at runtime.
+*.gitkeep
+
 # Part 1 summary sources (local only; commit report/Part1_Summary.pdf instead)
 正式论文摘要.docx
 正式论文摘要_backup.docx

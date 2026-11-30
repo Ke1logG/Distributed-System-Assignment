@@ -7,9 +7,9 @@ on IID versus non-IID data.
 > **Status (2026-11-30): work in progress.**
 > Implemented so far: CPU environment, configuration, MLP model, MNIST loading,
 > offline-data fallback, a minimal `main.py` smoke check, IID/non-IID
-> partitioners with validation and tests, and cached partition JSON generation.
-> Still to come: distribution plots, centralized training, FedAvg client/server
-> logic, the remaining tests and the report.
+> partitioners with validation and tests, cached partition JSON generation and
+> partition distribution figures. Still to come: centralized training, FedAvg
+> client/server logic, the remaining tests and the report.
 > Commands marked **planned** are not available yet; `--exp
 > central/exp1/exp2/all` currently return a clear "not implemented" message.
 
@@ -139,6 +139,9 @@ python -m src.data
 
 # Generate cached partition JSON files (IID K=5/10/20; shard K=10; 12 files)
 python -m src.data --prepare
+
+# Plot client label distributions from the cached partitions
+python -m src.plotting
 ```
 
 `python -m src.data` also builds an IID K=10 partition and prints its client
@@ -147,6 +150,10 @@ sizes and client-0 class counts as a quick sanity check.
 `python -m src.data --prepare` writes the cached partitions used by the
 experiments to `results/partitions/` (about 4.1 MB in total). Each file is
 validated again when it is loaded.
+
+`python -m src.plotting` writes four individual distribution figures and one
+2×2 combined figure to `results/figures/` for seed 0. The IID panels are
+approximately uniform, while the non-IID panel is strongly skewed.
 
 `python main.py` currently performs a sanity check only; it does not train.
 Expected output includes:
@@ -202,7 +209,7 @@ Distributed_System/
 │   ├── federated.py         # placeholder: communication-round loop
 │   ├── centralized.py       # placeholder: centralized baseline
 │   ├── metrics.py           # placeholder: loss/accuracy/class metrics
-│   ├── plotting.py          # placeholder: figures
+│   ├── plotting.py          # implemented: partition distribution figures
 │   ├── experiments.py       # placeholder: experiment orchestration
 │   └── ...
 ├── tests/                   # unit tests (partition tests implemented)
@@ -264,8 +271,23 @@ results/
 └── partitions/    # cached partition JSONs, reused across methods
 ```
 
-No experimental results are included yet; they will be generated after the
-training and experiment modules are implemented.
+The output directories under `results/` are created at runtime by
+`Config.prepare_dirs()`, `prepare_partitions()` and the plotting helpers; no
+`.gitkeep` placeholders are tracked. `report/` is created when the PDF
+deliverables are added.
+
+The partition figures are already generated:
+
+```text
+results/figures/partition_iid_K5.png
+results/figures/partition_iid_K10.png
+results/figures/partition_iid_K20.png
+results/figures/partition_noniid_K10.png
+results/figures/partition_distributions.png   # 2x2 combined
+```
+
+No training metrics are included yet; they will be generated after the
+centralized and federated training modules are implemented.
 
 ## 11. Testing
 
@@ -275,7 +297,8 @@ Current tests cover:
 - non-IID shard sizes, coverage, determinism and class skew for K=5/10/20;
 - partition validation (duplicate and out-of-range indices);
 - class-count shapes and MNIST IID class proportions;
-- JSON save/load round-trips, malformed client sizes, and batch generation.
+- JSON save/load round-trips, malformed client sizes, and batch generation;
+- plotting helpers and partition-file figure generation.
 
 Still planned:
 
@@ -290,7 +313,7 @@ Run the tests with:
 pytest -q
 ```
 
-At the time of writing, the 22 partition tests pass.
+At the time of writing, the 26 partition and plotting tests pass.
 
 ## 12. Troubleshooting
 
