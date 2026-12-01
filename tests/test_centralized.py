@@ -5,11 +5,17 @@ from __future__ import annotations
 import csv
 from pathlib import Path
 
+import pytest
 import torch
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
-from src.centralized import CSV_FIELDS, train_centralized, train_one_epoch
+from src.centralized import (
+    CSV_FIELDS,
+    summarize_results,
+    train_centralized,
+    train_one_epoch,
+)
 from src.config import Config
 from src.utils import PROJECT_ROOT
 
@@ -68,3 +74,23 @@ def test_train_centralized_short_run(tmp_path) -> None:
 
     config_path = tmp_path / "configs" / "central_seed0.json"
     assert config_path.exists()
+
+    summary_path = tmp_path / "metrics" / "central_summary.csv"
+    assert summary_path.exists()
+    with summary_path.open("r", encoding="utf-8", newline="") as handle:
+        summary_rows = list(csv.DictReader(handle))
+    assert len(summary_rows) == 1
+    assert summary_rows[0]["seed"] == "0"
+
+
+def test_summarize_results() -> None:
+    summary = summarize_results(
+        [
+            {"final_test_acc": 0.97, "best_test_acc": 0.98},
+            {"final_test_acc": 0.98, "best_test_acc": 0.99},
+        ]
+    )
+    assert summary["n_seeds"] == 2
+    assert summary["final_test_acc_mean"] == pytest.approx(0.975)
+    assert summary["best_test_acc_mean"] == pytest.approx(0.985)
+    assert summary["final_test_acc_std"] > 0.0

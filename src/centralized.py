@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+import statistics
 import time
-from typing import Any
+from pathlib import Path
+from typing import Any, Sequence
 
 import torch
 from torch import nn
@@ -34,6 +36,16 @@ CSV_FIELDS = [
     "lr",
     "batch_size",
     "model_params",
+]
+
+SUMMARY_FIELDS = [
+    "run_id",
+    "seed",
+    "epochs",
+    "final_train_acc",
+    "final_test_acc",
+    "best_test_acc",
+    "csv_path",
 ]
 
 
@@ -174,6 +186,47 @@ def train_one_seed(config: Config, seed: int) -> dict[str, Any]:
     }
 
 
+def summarize_results(
+    results: Sequence[dict[str, Any]],
+) -> dict[str, float | int]:
+    """Aggregate final/best test accuracy across seeds."""
+    if not results:
+        raise ValueError("No centralized results to summarise.")
+
+    final_accuracies = [float(result["final_test_acc"]) for result in results]
+    best_accuracies = [float(result["best_test_acc"]) for result in results]
+    return {
+        "n_seeds": len(results),
+        "final_test_acc_mean": statistics.fmean(final_accuracies),
+        "final_test_acc_std": (
+            statistics.pstdev(final_accuracies) if len(final_accuracies) > 1 else 0.0
+        ),
+        "best_test_acc_mean": statistics.fmean(best_accuracies),
+        "best_test_acc_std": (
+            statistics.pstdev(best_accuracies) if len(best_accuracies) > 1 else 0.0
+        ),
+    }
+
+
+def write_summary(results: Sequence[dict[str, Any]], path: str | Path) -> Path:
+    """Write one row per seed to a summary CSV."""
+    output_path = Path(path)
+    with CSVLogger(output_path, SUMMARY_FIELDS) as csv_logger:
+        for result in results:
+            csv_logger.log(
+                {
+                    "run_id": f"central_seed{result['seed']}",
+                    "seed": result["seed"],
+                    "epochs": result["epochs"],
+                    "final_train_acc": result["final_train_acc"],
+                    "final_test_acc": result["final_test_acc"],
+                    "best_test_acc": result["best_test_acc"],
+                    "csv_path": str(result["csv_path"]),
+                }
+            )
+    return output_path
+
+
 def train_centralized(config: Config) -> list[dict[str, Any]]:
     """Run the centralized baseline for every configured seed."""
     config.prepare_dirs()
@@ -183,4 +236,10 @@ def train_centralized(config: Config) -> list[dict[str, Any]]:
     for seed in config.seeds:
         logger.info("Starting centralized baseline for seed=%d", seed)
         results.append(train_one_seed(config, seed))
+
+    summary_path = write_summary(
+        results,
+        config.metrics_dir / "central_summary.csv",
+    )
+    logger.info("Wrote summary to %s", summary_path)
     return results

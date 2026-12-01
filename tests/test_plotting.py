@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import csv
+
 import numpy as np
 import pytest
 
 from src.data import partition_iid, partition_shard, save_partition
 from src.plotting import (
+    plot_centralized_curves,
     plot_label_distribution,
     plot_partition_files,
     plot_partition_grid,
@@ -85,3 +88,32 @@ def test_plot_partition_files(tmp_path) -> None:
     for path in outputs.values():
         assert path.exists()
         assert path.stat().st_size > 1000
+
+
+def test_plot_centralized_curves(tmp_path) -> None:
+    metrics_dir = tmp_path / "metrics"
+    metrics_dir.mkdir()
+    fieldnames = ["epoch", "train_loss", "train_acc", "test_loss", "test_acc"]
+
+    for seed in (0, 1):
+        path = metrics_dir / f"central_seed{seed}.csv"
+        with path.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fieldnames)
+            writer.writeheader()
+            for epoch in (1, 2):
+                writer.writerow(
+                    {
+                        "epoch": epoch,
+                        "train_loss": 0.5 - 0.05 * epoch,
+                        "train_acc": 0.80 + 0.05 * epoch,
+                        "test_loss": 0.4 - 0.05 * epoch,
+                        "test_acc": 0.85 + 0.05 * epoch,
+                    }
+                )
+
+    output = tmp_path / "central_curves.png"
+    result = plot_centralized_curves(metrics_dir, output, seeds=(0, 1))
+
+    assert result == output
+    assert output.exists()
+    assert output.stat().st_size > 1000

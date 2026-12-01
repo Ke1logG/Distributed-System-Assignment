@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 from pathlib import Path
 from typing import Sequence
@@ -14,6 +15,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.patches import Patch
+from matplotlib.ticker import MaxNLocator
 
 from .data import load_partition
 from .utils import PROJECT_ROOT, ensure_dir
@@ -169,6 +171,128 @@ def plot_partition_grid(
     return output
 
 
+CENTRAL_METRICS = ("train_loss", "test_loss", "train_acc", "test_acc")
+
+
+def _read_central_csv(
+    path: str | Path,
+) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+    with Path(path).open("r", encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    if not rows:
+        raise ValueError(f"{path} contains no epochs.")
+
+    missing = [name for name in CENTRAL_METRICS if name not in rows[0]]
+    if missing:
+        raise ValueError(f"{path} is missing columns: {missing}")
+
+    epochs = np.array([int(row["epoch"]) for row in rows], dtype=np.int64)
+    series = {
+        name: np.array([float(row[name]) for row in rows], dtype=float)
+        for name in CENTRAL_METRICS
+    }
+    return epochs, series
+
+
+def plot_centralized_curves(
+    metrics_dir: str | Path,
+    output_path: str | Path,
+    seeds: Sequence[int] = (0, 1, 2),
+    figsize: tuple[float, float] = (12.0, 8.0),
+) -> Path:
+    """Plot centralized train/test loss and accuracy curves across seeds."""
+    metrics_root = Path(metrics_dir).expanduser()
+    seeds = tuple(int(seed) for seed in seeds)
+    if not seeds:
+        raise ValueError("At least one seed is required.")
+
+    epochs_reference: np.ndarray | None = None
+    stacked: dict[str, list[np.ndarray]] = {name: [] for name in CENTRAL_METRICS}
+
+    for seed in seeds:
+        path = metrics_root / f"central_seed{seed}.csv"
+        if not path.exists():
+            raise FileNotFoundError(
+                f"Missing {path}. Run `python main.py --exp central` first."
+            )
+        epochs, series = _read_central_csv(path)
+        if epochs_reference is None:
+            epochs_reference = epochs
+        elif not np.array_equal(epochs_reference, epochs):
+            raise ValueError("All seeds must have the same epoch sequence.")
+        for name in CENTRAL_METRICS:
+            stacked[name].append(series[name])
+
+    assert epochs_reference is not None
+    fig, axes = plt.subplots(2, 2, figsize=figsize, sharex=True)
+    panels = [
+        ("train_loss", "Train loss"),
+        ("test_loss", "Test loss"),
+        ("train_acc", "Train accuracy"),
+        ("test_acc", "Test accuracy"),
+    ]
+
+    for ax, (name, label) in zip(axes.flat, panels):
+        values = np.stack(stacked[name], axis=0)
+        mean = values.mean(axis=0)
+        std = values.std(axis=0)
+
+        for seed, seed_values in zip(seeds, values):
+            ax.plot(
+                epochs_reference,
+                seed_values,
+                color="gray",
+                alpha=0.25,
+                linewidth=0.8,
+                label=f"seed {seed}",
+            )
+        ax.plot(epochs_reference, mean, color="tab:blue", linewidth=1.8, label="mean")
+        if len(seeds) > 1:
+            ax.fill_between(
+                epochs_reference,
+                mean - std,
+                mean + std,
+                color="tab:blue",
+                alpha=0.2,
+                label="±1 std",
+            )
+
+        ax.set_title(label)
+        ax.set_xlabel("Epoch")
+        ax.set_ylabel(label)
+        ax.grid(alpha=0.3)
+        ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+        if "acc" in name:
+            ax.set_ylim(0.0, 1.0)
+
+    handles, labels = axes.flat[0].get_legend_handles_labels()
+    # Keep one "mean" and one "±1 std" entry rather than one per seed.
+    keep = [
+        (handle, label)
+        for handle, label in zip(handles, labels)
+        if label in {"mean", "±1 std"}
+    ]
+    if keep:
+        fig.legend(
+            [item[0] for item in keep],
+            [item[1] for item in keep],
+            loc="lower center",
+            ncol=2,
+            bbox_to_anchor=(0.5, -0.01),
+            frameon=False,
+        )
+    fig.suptitle(
+        f"Centralized baseline: mean ± std over {len(seeds)} seed(s)"
+    )
+    fig.tight_layout(rect=(0.0, 0.03, 1.0, 0.96))
+
+    output = Path(output_path).expanduser()
+    ensure_dir(output.parent)
+    fig.savefig(output, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    return output
+
+
 def _load_class_counts(path: str | Path, num_classes: int = 10) -> np.ndarray:
     """Load and validate cached class counts from a partition JSON."""
     partition = load_partition(path)
@@ -242,7 +366,12 @@ def plot_partition_files(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Plot cached client label distributions."
+        description="Plot partition distributions or centralized curves."
+    )
+    parser.add_argument(
+        "--central",
+        action="store_true",
+        help="Plot centralized curves instead of partition distributions.",
     )
     parser.add_argument(
         "--partitions",
@@ -250,13 +379,34 @@ def main(argv: list[str] | None = None) -> int:
         help="Directory containing partition JSON files.",
     )
     parser.add_argument(
+        "--metrics",
+        default=str(PROJECT_ROOT / "results" / "metrics"),
+        help="Directory containing centralized metrics CSV files.",
+    )
+    parser.add_argument(
         "--out",
         default=str(PROJECT_ROOT / "results" / "figures"),
         help="Directory for generated figures.",
     )
     parser.add_argument("--seed", type=int, default=0, help="Partition seed to plot.")
+    parser.add_argument(
+        "--seeds",
+        type=int,
+        nargs="+",
+        default=(0, 1, 2),
+        help="Seeds used for centralized curves.",
+    )
     parser.add_argument("--num-classes", type=int, default=10, help="Number of classes.")
     args = parser.parse_args(argv)
+
+    if args.central:
+        output = plot_centralized_curves(
+            metrics_dir=args.metrics,
+            output_path=Path(args.out) / "central_curves.png",
+            seeds=args.seeds,
+        )
+        print(f"central_curves: {output}")
+        return 0
 
     outputs = plot_partition_files(
         partition_dir=args.partitions,

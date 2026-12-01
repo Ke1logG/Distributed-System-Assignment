@@ -36,14 +36,14 @@ class Config:
     partition: str = "iid"
     shards_per_client: int = 2
 
-    rounds: int = 50
+    rounds: int = 20
     local_epochs: int = 1
     batch_size: int = 64
     eval_batch_size: int = 1000
     lr: float = 0.01
     momentum: float = 0.9
     weight_decay: float = 0.0
-    train_epochs: int = 50
+    train_epochs: int = 20
 
     input_dim: int = 784
     hidden_dims: tuple[int, ...] = (256, 128)
@@ -186,7 +186,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Data partition mode.")
     parser.add_argument("--shards-per-client", dest="shards_per_client", type=int, default=2,
                         help="Shards per client for the non-IID shard partition.")
-    parser.add_argument("--rounds", type=int, default=50,
+    parser.add_argument("--rounds", type=int, default=20,
                         help="Communication rounds for FL experiments.")
     parser.add_argument("--local-epochs", dest="local_epochs", type=int, default=1,
                         help="Local epochs per client per round.")
@@ -200,7 +200,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="SGD momentum.")
     parser.add_argument("--weight-decay", dest="weight_decay", type=float, default=0.0,
                         help="SGD weight decay.")
-    parser.add_argument("--train-epochs", dest="train_epochs", type=int, default=50,
+    parser.add_argument("--train-epochs", dest="train_epochs", type=int, default=20,
                         help="Epochs for the centralized baseline.")
     parser.add_argument("--hidden-dims", dest="hidden_dims", type=int, nargs=2,
                         default=(256, 128), help="Two hidden-layer widths.")

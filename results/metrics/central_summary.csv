@@ -1,0 +1,4 @@
+run_id,seed,epochs,final_train_acc,final_test_acc,best_test_acc,csv_path
+central_seed0,0,20,1.0,0.9838,0.9838,D:\分布式系统\Distributed_System\results\metrics\central_seed0.csv
+central_seed1,1,20,1.0,0.9829,0.9832,D:\分布式系统\Distributed_System\results\metrics\central_seed1.csv
+central_seed2,2,20,1.0,0.9841,0.9844,D:\分布式系统\Distributed_System\results\metrics\central_seed2.csv

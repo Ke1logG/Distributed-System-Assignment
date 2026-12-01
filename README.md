@@ -4,13 +4,13 @@ Individual coursework implementation of **Federated Averaging (FedAvg)** on
 MNIST, with a centralized baseline and experiments on the number of clients and
 on IID versus non-IID data.
 
-> **Status (2026-11-30): work in progress.**
+> **Status (2026-12-01): work in progress.**
 > Implemented so far: CPU environment, configuration, MLP model, MNIST loading,
 > offline-data fallback, a minimal `main.py` smoke check, IID/non-IID
 > partitioners with validation and tests, cached partition JSON generation,
-> partition distribution figures and the centralized training loop with
-> per-epoch CSV output. Still to come: 3-seed centralized curves, FedAvg
-> client/server logic, the full experiments and the report.
+> partition distribution figures and the 3-seed centralized baseline
+> (98.36% ± 0.05% final test accuracy) with curves and CSV output. Still to
+> come: FedAvg client/server logic, the federated experiments and the report.
 > `--exp exp1/exp2/all` currently return a clear "not implemented" message;
 > smoke and centralized runs are available.
 
@@ -173,7 +173,7 @@ The default command and the centralized baseline are available now:
 ```bash
 python main.py                                      # smoke check (short, default)
 python main.py --exp central --seed 0 --train-epochs 1   # one-epoch check
-python main.py --exp central                        # 3 seeds x 50 epochs
+python main.py --exp central                        # 3 seeds x 20 epochs
 python main.py --fast                               # debug: 10 rounds, one seed
 python main.py --seed 0                             # one seed
 python main.py --seeds 0 1 2                        # several seeds
@@ -193,17 +193,16 @@ At the moment, `--exp exp1`, `--exp exp2` and `--exp all` exit with a clear
 "not implemented" message. The default smoke check is intended to finish in
 under five minutes.
 
-On the CPU used for development, one centralized epoch with batch size 64 takes
-about 25 seconds, so the default 50-epoch run is roughly 20 minutes per seed.
-The full 15-run suite is therefore several hours; `--fast` or a reduced epoch
-count is recommended for quick checks. The report will state the exact settings
-used for the submitted results.
+On the CPU used for development, the 3-seed, 20-epoch centralized baseline
+took about 17 minutes (roughly 5.5 minutes per seed). The full 15-run suite is
+therefore roughly 1.5 hours. `--fast` is available for quick checks. The report
+will state the exact settings used for the submitted results.
 
 ## 7. Project structure
 
 ```text
 Distributed_System/
-├── main.py                  # CLI entry point (smoke check implemented)
+├── main.py                  # CLI entry point (smoke + central dispatch)
 ├── src/
 │   ├── __init__.py
 │   ├── config.py            # implemented: Config dataclass + argparse
@@ -241,7 +240,8 @@ The defaults in `src/config.py` follow the project plan:
 | Optimizer | SGD, momentum 0.9, lr 0.01, weight decay 0 |
 | Batch size | 64 |
 | Local epochs per round | 1 |
-| Communication rounds | 50 |
+| Communication rounds | 20 |
+| Centralized epochs | 20 |
 | Seeds | 0, 1, 2 |
 | Client counts (Experiment 1) | 5, 10, 20 |
 | non-IID partition | 2 shards per client |
@@ -292,10 +292,29 @@ results/figures/partition_noniid_K10.png
 results/figures/partition_distributions.png   # 2x2 combined
 ```
 
-A one-epoch centralized run has already written
-`results/metrics/central_seed0.csv` and `results/configs/central_seed0.json`.
-Full multi-seed and federated results will be added after the remaining
-training modules are implemented.
+The centralized baseline is complete for seeds 0, 1 and 2 (20 epochs each):
+
+| Seed | Final test accuracy |
+|---|---|
+| 0 | 0.9838 |
+| 1 | 0.9829 |
+| 2 | 0.9841 |
+| **Mean ± std** | **0.9836 ± 0.0005** |
+
+Outputs:
+
+```text
+results/metrics/central_seed0.csv
+results/metrics/central_seed1.csv
+results/metrics/central_seed2.csv
+results/metrics/central_summary.csv
+results/configs/central_seed0.json
+results/figures/central_curves.png
+```
+
+The curves show test accuracy plateauing around 98.3% after a few epochs, while
+test loss starts to increase slightly after roughly epoch 11 (mild overfitting).
+Federated results will be added after the FedAvg modules are implemented.
 
 ## 11. Testing
 
@@ -323,7 +342,7 @@ Run the tests with:
 pytest -q
 ```
 
-At the time of writing, the 30 tests pass; the one-epoch centralized integration
+At the time of writing, the 32 tests pass; the one-epoch centralized integration
 test accounts for most of the runtime.
 
 ## 12. Troubleshooting

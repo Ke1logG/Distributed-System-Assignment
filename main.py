@@ -75,7 +75,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_smoke(config)
 
     if config.exp == "central":
-        from src.centralized import train_centralized
+        from src.centralized import summarize_results, train_centralized
+        from src.plotting import plot_centralized_curves
 
         results = train_centralized(config)
         for result in results:
@@ -86,6 +87,25 @@ def main(argv: list[str] | None = None) -> int:
                 f"epochs={result['epochs']} "
                 f"csv={result['csv_path']}"
             )
+
+        summary = summarize_results(results)
+        print(
+            "central mean final test acc: "
+            f"{summary['final_test_acc_mean']:.4f} "
+            f"± {summary['final_test_acc_std']:.4f}"
+        )
+        if summary["final_test_acc_mean"] < 0.97:
+            logger.warning(
+                "Mean centralized test accuracy %.4f is below the 0.97 target.",
+                summary["final_test_acc_mean"],
+            )
+
+        curve_path = plot_centralized_curves(
+            metrics_dir=config.metrics_dir,
+            output_path=config.figures_dir / "central_curves.png",
+            seeds=config.seeds,
+        )
+        print(f"central_curves={curve_path}")
         return 0
 
     logger.error(
