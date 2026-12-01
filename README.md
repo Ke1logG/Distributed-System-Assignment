@@ -8,9 +8,10 @@ on IID versus non-IID data.
 > Implemented so far: CPU environment, configuration, MLP model, MNIST loading,
 > offline-data fallback, a minimal `main.py` smoke check, IID/non-IID
 > partitioners with validation and tests, cached partition JSON generation,
-> partition distribution figures and the 3-seed centralized baseline
-> (98.36% ± 0.05% final test accuracy) with curves and CSV output. Still to
-> come: FedAvg client/server logic, the federated experiments and the report.
+> partition distribution figures, the 3-seed centralized baseline
+> (98.36% ± 0.05% final test accuracy) with curves and CSV output, and
+> server-side FedAvg aggregation. Still to come: the FedAvg client, the
+> communication-round loop, the federated experiments and the report.
 > `--exp exp1/exp2/all` currently return a clear "not implemented" message;
 > smoke and centralized runs are available.
 
@@ -209,8 +210,9 @@ Distributed_System/
 │   ├── model.py             # implemented: MLP 784-256-128-10
 │   ├── data.py              # implemented: MNIST loading, partitions, JSON cache
 │   ├── utils.py             # implemented: seeding, device, JSON/CSV helpers
+│   ├── fl_types.py          # implemented: ClientUpdate contract
 │   ├── client.py            # placeholder: local FedAvg client
-│   ├── server.py            # placeholder: weighted parameter aggregation
+│   ├── server.py            # implemented: FedAvg weighted aggregation
 │   ├── federated.py         # placeholder: communication-round loop
 │   ├── centralized.py       # implemented: centralized training loop
 │   ├── metrics.py           # implemented: loss and accuracy
@@ -327,12 +329,13 @@ Current tests cover:
 - JSON save/load round-trips, malformed client sizes, and batch generation;
 - plotting helpers and partition-file figure generation;
 - evaluation metrics and one centralised training epoch;
-- a short end-to-end centralized run with CSV/config output.
+- a short end-to-end centralized run with CSV/config output;
+- FedAvg aggregation with unequal sample counts, zero-sample clients,
+  key/shape/dtype checks and no input mutation.
 
 Still planned:
 
-- weighted FedAvg aggregation with unequal sample counts;
-- aggregation not modifying the input state;
+- FedAvg client local training and the communication-round loop;
 - model output shape and parameter count;
 - a short smoke run.
 
@@ -342,8 +345,7 @@ Run the tests with:
 pytest -q
 ```
 
-At the time of writing, the 32 tests pass; the one-epoch centralized integration
-test accounts for most of the runtime.
+At the time of writing, the 42 tests pass.
 
 ## 12. Troubleshooting
 
