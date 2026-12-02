@@ -9,7 +9,7 @@ from typing import Any
 
 from .utils import PROJECT_ROOT, ensure_dir, get_git_commit, save_json
 
-ALLOWED_EXPS = ("smoke", "central", "exp1", "exp2", "all")
+ALLOWED_EXPS = ("smoke", "central", "fl", "exp1", "exp2", "all")
 ALLOWED_PARTITIONS = ("iid", "shard")
 ALLOWED_DEVICES = ("cpu", "cuda", "auto")
 

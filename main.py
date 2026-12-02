@@ -108,9 +108,24 @@ def main(argv: list[str] | None = None) -> int:
         print(f"central_curves={curve_path}")
         return 0
 
+    if config.exp == "fl":
+        from src.federated import run_federated
+
+        for seed in config.seeds:
+            result = run_federated(config, seed)
+            print(
+                f"fl seed {result['seed']}: K={result['K']} "
+                f"partition={result['partition']} "
+                f"final_test_acc={result['final_test_acc']:.4f} "
+                f"best_test_acc={result['best_test_acc']:.4f} "
+                f"rounds={result['rounds']} "
+                f"csv={result['csv_path']}"
+            )
+        return 0
+
     logger.error(
         "Experiment %r is not implemented yet. "
-        "Only smoke and centralized runs are available at this stage.",
+        "Only smoke, centralized and single-FL runs are available at this stage.",
         config.exp,
     )
     return 2

@@ -10,10 +10,10 @@ on IID versus non-IID data.
 > partitioners with validation and tests, cached partition JSON generation,
 > partition distribution figures, the 3-seed centralized baseline
 > (98.36% ± 0.05% final test accuracy) with curves and CSV output,
-> server-side FedAvg aggregation and the client local-training loop. Still to
-> come: the communication-round loop, the federated experiments and the report.
-> `--exp exp1/exp2/all` currently return a clear "not implemented" message;
-> smoke and centralized runs are available.
+> server-side FedAvg aggregation, the client local-training loop and the
+> communication-round simulation. Still to come: the federated experiments and
+> the report. `--exp exp1/exp2/all` currently return a clear "not implemented"
+> message; smoke, centralized and single-FL runs are available.
 
 ---
 
@@ -175,6 +175,8 @@ The default command and the centralized baseline are available now:
 python main.py                                      # smoke check (short, default)
 python main.py --exp central --seed 0 --train-epochs 1   # one-epoch check
 python main.py --exp central                        # 3 seeds x 20 epochs
+python main.py --exp fl --seed 0 --rounds 2         # short real FL check
+python main.py --exp fl                             # 3 seeds x 20 rounds
 python main.py --fast                               # debug: 10 rounds, one seed
 python main.py --seed 0                             # one seed
 python main.py --seeds 0 1 2                        # several seeds
@@ -195,9 +197,11 @@ At the moment, `--exp exp1`, `--exp exp2` and `--exp all` exit with a clear
 under five minutes.
 
 On the CPU used for development, the 3-seed, 20-epoch centralized baseline
-took about 17 minutes (roughly 5.5 minutes per seed). The full 15-run suite is
-therefore roughly 1.5 hours. `--fast` is available for quick checks. The report
-will state the exact settings used for the submitted results.
+took about 17 minutes (roughly 5.5 minutes per seed). A 2-round real FL check
+(K=10, IID) took about 70 seconds, but per-round CPU time varied noticeably
+(15.5 s then 54.9 s), so the full 15-run estimate will be measured during the
+IID sanity run. `--fast` is available for quick checks. The report will state
+the exact settings used for the submitted results.
 
 ## 7. Project structure
 
@@ -214,7 +218,7 @@ Distributed_System/
 │   ├── training.py          # implemented: shared single-epoch training loop
 │   ├── client.py            # implemented: local FedAvg client
 │   ├── server.py            # implemented: FedAvg weighted aggregation
-│   ├── federated.py         # placeholder: communication-round loop
+│   ├── federated.py         # implemented: communication-round loop
 │   ├── centralized.py       # implemented: centralized training loop
 │   ├── metrics.py           # implemented: loss and accuracy
 │   ├── plotting.py          # implemented: partition distribution figures
@@ -334,11 +338,12 @@ Current tests cover:
 - FedAvg aggregation with unequal sample counts, zero-sample clients,
   key/shape/dtype checks and no input mutation;
 - client local training with deep-copied global state, no input mutation,
-  empty-client handling and deterministic seeds.
+  empty-client handling and deterministic seeds;
+- a two-client, two-round federated integration test with CSV output.
 
 Still planned:
 
-- the communication-round loop;
+- IID FL sanity and the full experiment orchestration;
 - model output shape and parameter count;
 - a short smoke run.
 
@@ -348,7 +353,7 @@ Run the tests with:
 pytest -q
 ```
 
-At the time of writing, the 47 tests pass.
+At the time of writing, the 48 tests pass.
 
 ## 12. Troubleshooting
 
