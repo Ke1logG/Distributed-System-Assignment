@@ -293,6 +293,156 @@ def plot_centralized_curves(
     return output
 
 
+def _read_fl_csv(
+    path: str | Path,
+) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+    with Path(path).open("r", encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    if not rows:
+        raise ValueError(f"{path} contains no rounds.")
+
+    missing = [
+        name
+        for name in ("round", "train_loss", "test_loss", "train_acc", "test_acc")
+        if name not in rows[0]
+    ]
+    if missing:
+        raise ValueError(f"{path} is missing columns: {missing}")
+
+    rounds = np.array([int(row["round"]) for row in rows], dtype=np.int64)
+    series = {
+        name: np.array([float(row[name]) for row in rows], dtype=float)
+        for name in CENTRAL_METRICS
+    }
+    return rounds, series
+
+
+def plot_fl_vs_central(
+    fl_csv: str | Path,
+    metrics_dir: str | Path,
+    output_path: str | Path,
+    seeds: Sequence[int] = (0, 1, 2),
+    figsize: tuple[float, float] = (12.0, 8.0),
+) -> dict[str, float | int | Path]:
+    """Plot one FL run against the mean ± std of centralized seeds."""
+    fl_path = Path(fl_csv).expanduser()
+    if not fl_path.exists():
+        raise FileNotFoundError(
+            f"Missing {fl_path}. Run `python main.py --exp fl` first."
+        )
+    fl_rounds, fl_series = _read_fl_csv(fl_path)
+
+    metrics_root = Path(metrics_dir).expanduser()
+    seeds = tuple(int(seed) for seed in seeds)
+    central_epochs: np.ndarray | None = None
+    central_stacked: dict[str, list[np.ndarray]] = {
+        name: [] for name in CENTRAL_METRICS
+    }
+    for seed in seeds:
+        path = metrics_root / f"central_seed{seed}.csv"
+        if not path.exists():
+            raise FileNotFoundError(f"Missing centralized CSV: {path}")
+        epochs, series = _read_central_csv(path)
+        if central_epochs is None:
+            central_epochs = epochs
+        elif not np.array_equal(central_epochs, epochs):
+            raise ValueError("All centralized seeds must have the same epochs.")
+        for name in CENTRAL_METRICS:
+            central_stacked[name].append(series[name])
+
+    assert central_epochs is not None
+    fig, axes = plt.subplots(2, 2, figsize=figsize, sharex=False)
+    panels = [
+        ("train_loss", "Train loss"),
+        ("test_loss", "Test loss"),
+        ("train_acc", "Train accuracy"),
+        ("test_acc", "Test accuracy"),
+    ]
+
+    for ax, (name, label) in zip(axes.flat, panels):
+        for seed, series in zip(seeds, central_stacked[name]):
+            ax.plot(
+                central_epochs,
+                series,
+                color="gray",
+                alpha=0.2,
+                linewidth=0.8,
+                label=f"central seed {seed}",
+            )
+
+        central_values = np.stack(central_stacked[name], axis=0)
+        central_mean = central_values.mean(axis=0)
+        central_std = central_values.std(axis=0)
+        ax.plot(
+            central_epochs,
+            central_mean,
+            color="tab:blue",
+            linewidth=1.6,
+            label="central mean",
+        )
+        if len(seeds) > 1:
+            ax.fill_between(
+                central_epochs,
+                central_mean - central_std,
+                central_mean + central_std,
+                color="tab:blue",
+                alpha=0.15,
+                label="central ±1 std",
+            )
+
+        ax.plot(
+            fl_rounds,
+            fl_series[name],
+            color="tab:orange",
+            linewidth=1.8,
+            marker="o",
+            markersize=3,
+            label="FL (K=10, IID)",
+        )
+        ax.set_title(label)
+        ax.set_xlabel("Communication round / centralized epoch")
+        ax.set_ylabel(label)
+        ax.grid(alpha=0.3)
+        ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+        if "acc" in name:
+            ax.set_ylim(0.0, 1.0)
+
+    handles, labels = axes.flat[0].get_legend_handles_labels()
+    keep = [
+        (handle, label)
+        for handle, label in zip(handles, labels)
+        if label in {"central mean", "central ±1 std", "FL (K=10, IID)"}
+    ]
+    fig.legend(
+        [item[0] for item in keep],
+        [item[1] for item in keep],
+        loc="lower center",
+        ncol=3,
+        bbox_to_anchor=(0.5, -0.01),
+        frameon=False,
+    )
+    fig.suptitle("FL (K=10, IID) vs centralized baseline")
+    fig.tight_layout(rect=(0.0, 0.03, 1.0, 0.96))
+
+    output = Path(output_path).expanduser()
+    ensure_dir(output.parent)
+    fig.savefig(output, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+    central_final = float(
+        np.stack(central_stacked["test_acc"], axis=0).mean(axis=0)[-1]
+    )
+    fl_final = float(fl_series["test_acc"][-1])
+    return {
+        "output_path": output,
+        "fl_final_test_acc": fl_final,
+        "central_final_test_acc": central_final,
+        "gap": central_final - fl_final,
+        "fl_rounds": int(fl_rounds.size),
+        "central_epochs": int(central_epochs.size),
+    }
+
+
 def _load_class_counts(path: str | Path, num_classes: int = 10) -> np.ndarray:
     """Load and validate cached class counts from a partition JSON."""
     partition = load_partition(path)
@@ -374,6 +524,16 @@ def main(argv: list[str] | None = None) -> int:
         help="Plot centralized curves instead of partition distributions.",
     )
     parser.add_argument(
+        "--fl-vs-central",
+        action="store_true",
+        help="Plot one FL run against the centralized mean.",
+    )
+    parser.add_argument(
+        "--fl",
+        default=str(PROJECT_ROOT / "results" / "metrics" / "fl_K10_iid_seed0.csv"),
+        help="FL CSV used by --fl-vs-central.",
+    )
+    parser.add_argument(
         "--partitions",
         default=str(PROJECT_ROOT / "results" / "partitions"),
         help="Directory containing partition JSON files.",
@@ -398,6 +558,23 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--num-classes", type=int, default=10, help="Number of classes.")
     args = parser.parse_args(argv)
+
+    if args.fl_vs_central:
+        summary = plot_fl_vs_central(
+            fl_csv=args.fl,
+            metrics_dir=args.metrics,
+            output_path=Path(args.out) / "fl_vs_central_iid.png",
+            seeds=args.seeds,
+        )
+        print(f"fl_vs_central: {summary['output_path']}")
+        print(
+            "fl_final_test_acc="
+            f"{summary['fl_final_test_acc']:.4f} "
+            "central_final_test_acc="
+            f"{summary['central_final_test_acc']:.4f} "
+            f"gap={summary['gap']:+.4f}"
+        )
+        return 0
 
     if args.central:
         output = plot_centralized_curves(

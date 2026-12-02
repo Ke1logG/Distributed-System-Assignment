@@ -15,7 +15,7 @@
     ],
     "partition": "iid",
     "shards_per_client": 2,
-    "rounds": 2,
+    "rounds": 20,
     "local_epochs": 1,
     "batch_size": 64,
     "eval_batch_size": 1000,
@@ -33,5 +33,5 @@
     "fast": false,
     "log_level": "INFO"
   },
-  "git_commit": "8353f7e"
+  "git_commit": "54c7a7a"
 }

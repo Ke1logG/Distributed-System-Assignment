@@ -10,9 +10,10 @@ on IID versus non-IID data.
 > partitioners with validation and tests, cached partition JSON generation,
 > partition distribution figures, the 3-seed centralized baseline
 > (98.36% ± 0.05% final test accuracy) with curves and CSV output,
-> server-side FedAvg aggregation, the client local-training loop and the
-> communication-round simulation. Still to come: the federated experiments and
-> the report. `--exp exp1/exp2/all` currently return a clear "not implemented"
+> server-side FedAvg aggregation, the client local-training loop, the
+> communication-round simulation and the IID FL sanity run (97.47% vs 98.36%
+> centralized, gap 0.89 pp). Still to come: the federated experiments and the
+> report. `--exp exp1/exp2/all` currently return a clear "not implemented"
 > message; smoke, centralized and single-FL runs are available.
 
 ---
@@ -197,11 +198,11 @@ At the moment, `--exp exp1`, `--exp exp2` and `--exp all` exit with a clear
 under five minutes.
 
 On the CPU used for development, the 3-seed, 20-epoch centralized baseline
-took about 17 minutes (roughly 5.5 minutes per seed). A 2-round real FL check
-(K=10, IID) took about 70 seconds, but per-round CPU time varied noticeably
-(15.5 s then 54.9 s), so the full 15-run estimate will be measured during the
-IID sanity run. `--fast` is available for quick checks. The report will state
-the exact settings used for the submitted results.
+took about 17 minutes (roughly 5.5 minutes per seed). The 20-round FL sanity
+run (K=10, IID) took about 3.8 minutes (~11.5 s per round at steady state).
+The full 15-run suite is therefore roughly one hour. `--fast` is available for
+quick checks. The report will state the exact settings used for the submitted
+results.
 
 ## 7. Project structure
 
@@ -321,7 +322,25 @@ results/figures/central_curves.png
 
 The curves show test accuracy plateauing around 98.3% after a few epochs, while
 test loss starts to increase slightly after roughly epoch 11 (mild overfitting).
-Federated results will be added after the FedAvg modules are implemented.
+
+The IID FL sanity run is also complete:
+
+| Method | K | Partition | Rounds/epochs | Final test acc |
+|---|---|---|---|---|
+| Centralized (mean of 3 seeds) | – | all data | 20 | 0.9836 |
+| FedAvg | 10 | IID | 20 | 0.9747 |
+
+The FL–centralized gap is **0.89 percentage points**, inside the 2-point
+sanity target. Outputs:
+
+```text
+results/metrics/fl_K10_iid_seed0.csv   # 21 rows
+results/configs/fl_seed0.json
+results/figures/fl_vs_central_iid.png
+```
+
+FL converges more slowly and has a higher train loss than centralized training,
+but the final test accuracy is close under IID data.
 
 ## 11. Testing
 
@@ -353,7 +372,7 @@ Run the tests with:
 pytest -q
 ```
 
-At the time of writing, the 48 tests pass.
+At the time of writing, the 49 tests pass.
 
 ## 12. Troubleshooting
 

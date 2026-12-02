@@ -10,6 +10,7 @@ import pytest
 from src.data import partition_iid, partition_shard, save_partition
 from src.plotting import (
     plot_centralized_curves,
+    plot_fl_vs_central,
     plot_label_distribution,
     plot_partition_files,
     plot_partition_grid,
@@ -117,3 +118,71 @@ def test_plot_centralized_curves(tmp_path) -> None:
     assert result == output
     assert output.exists()
     assert output.stat().st_size > 1000
+
+
+def test_plot_fl_vs_central(tmp_path) -> None:
+    metrics_dir = tmp_path / "metrics"
+    metrics_dir.mkdir()
+    central_fields = ["epoch", "train_loss", "train_acc", "test_loss", "test_acc"]
+    for seed, final_acc in ((0, 0.94), (1, 0.96)):
+        with (metrics_dir / f"central_seed{seed}.csv").open(
+            "w", encoding="utf-8", newline=""
+        ) as handle:
+            writer = csv.DictWriter(handle, fieldnames=central_fields)
+            writer.writeheader()
+            writer.writerow(
+                {
+                    "epoch": 1,
+                    "train_loss": 0.5,
+                    "train_acc": 0.85,
+                    "test_loss": 0.4,
+                    "test_acc": final_acc - 0.01,
+                }
+            )
+            writer.writerow(
+                {
+                    "epoch": 2,
+                    "train_loss": 0.4,
+                    "train_acc": 0.90,
+                    "test_loss": 0.3,
+                    "test_acc": final_acc,
+                }
+            )
+
+    fl_path = tmp_path / "fl.csv"
+    fl_fields = ["round", "train_loss", "train_acc", "test_loss", "test_acc"]
+    with fl_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fl_fields)
+        writer.writeheader()
+        writer.writerow(
+            {
+                "round": 1,
+                "train_loss": 0.6,
+                "train_acc": 0.80,
+                "test_loss": 0.5,
+                "test_acc": 0.88,
+            }
+        )
+        writer.writerow(
+            {
+                "round": 2,
+                "train_loss": 0.5,
+                "train_acc": 0.85,
+                "test_loss": 0.4,
+                "test_acc": 0.90,
+            }
+        )
+
+    output = tmp_path / "fl_vs_central.png"
+    summary = plot_fl_vs_central(
+        fl_csv=fl_path,
+        metrics_dir=metrics_dir,
+        output_path=output,
+        seeds=(0, 1),
+    )
+
+    assert summary["output_path"] == output
+    assert output.exists()
+    assert output.stat().st_size > 1000
+    assert summary["fl_final_test_acc"] == pytest.approx(0.90)
+    assert summary["central_final_test_acc"] == pytest.approx(0.95)
