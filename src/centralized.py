@@ -10,12 +10,12 @@ from typing import Any, Sequence
 
 import torch
 from torch import nn
-from torch.utils.data import DataLoader
 
 from .config import Config
 from .data import load_mnist_datasets, make_loader
 from .metrics import evaluate
 from .model import build_model, count_parameters
+from .training import train_one_epoch
 from .utils import CSVLogger, resolve_device, seed_everything
 
 logger = logging.getLogger(__name__)
@@ -47,42 +47,6 @@ SUMMARY_FIELDS = [
     "best_test_acc",
     "csv_path",
 ]
-
-
-def train_one_epoch(
-    model: nn.Module,
-    loader: DataLoader,
-    optimizer: torch.optim.Optimizer,
-    criterion: nn.Module,
-    device: torch.device | str,
-) -> tuple[float, float]:
-    """Run one training epoch and return sample-weighted loss and accuracy."""
-    device = torch.device(device)
-    model.train()
-
-    total_loss = 0.0
-    correct = 0
-    total = 0
-
-    for inputs, targets in loader:
-        inputs = inputs.to(device)
-        targets = targets.to(device)
-
-        optimizer.zero_grad(set_to_none=True)
-        logits = model(inputs)
-        loss = criterion(logits, targets)
-        loss.backward()
-        optimizer.step()
-
-        batch_size = targets.size(0)
-        total_loss += loss.item() * batch_size
-        correct += (logits.argmax(dim=1) == targets).sum().item()
-        total += batch_size
-
-    if total == 0:
-        raise ValueError("Cannot train on an empty dataset.")
-
-    return total_loss / total, correct / total
 
 
 def train_one_seed(config: Config, seed: int) -> dict[str, Any]:

@@ -4,14 +4,14 @@ Individual coursework implementation of **Federated Averaging (FedAvg)** on
 MNIST, with a centralized baseline and experiments on the number of clients and
 on IID versus non-IID data.
 
-> **Status (2026-12-01): work in progress.**
+> **Status (2026-12-02): work in progress.**
 > Implemented so far: CPU environment, configuration, MLP model, MNIST loading,
 > offline-data fallback, a minimal `main.py` smoke check, IID/non-IID
 > partitioners with validation and tests, cached partition JSON generation,
 > partition distribution figures, the 3-seed centralized baseline
-> (98.36% ± 0.05% final test accuracy) with curves and CSV output, and
-> server-side FedAvg aggregation. Still to come: the FedAvg client, the
-> communication-round loop, the federated experiments and the report.
+> (98.36% ± 0.05% final test accuracy) with curves and CSV output,
+> server-side FedAvg aggregation and the client local-training loop. Still to
+> come: the communication-round loop, the federated experiments and the report.
 > `--exp exp1/exp2/all` currently return a clear "not implemented" message;
 > smoke and centralized runs are available.
 
@@ -211,7 +211,8 @@ Distributed_System/
 │   ├── data.py              # implemented: MNIST loading, partitions, JSON cache
 │   ├── utils.py             # implemented: seeding, device, JSON/CSV helpers
 │   ├── fl_types.py          # implemented: ClientUpdate contract
-│   ├── client.py            # placeholder: local FedAvg client
+│   ├── training.py          # implemented: shared single-epoch training loop
+│   ├── client.py            # implemented: local FedAvg client
 │   ├── server.py            # implemented: FedAvg weighted aggregation
 │   ├── federated.py         # placeholder: communication-round loop
 │   ├── centralized.py       # implemented: centralized training loop
@@ -331,11 +332,13 @@ Current tests cover:
 - evaluation metrics and one centralised training epoch;
 - a short end-to-end centralized run with CSV/config output;
 - FedAvg aggregation with unequal sample counts, zero-sample clients,
-  key/shape/dtype checks and no input mutation.
+  key/shape/dtype checks and no input mutation;
+- client local training with deep-copied global state, no input mutation,
+  empty-client handling and deterministic seeds.
 
 Still planned:
 
-- FedAvg client local training and the communication-round loop;
+- the communication-round loop;
 - model output shape and parameter count;
 - a short smoke run.
 
@@ -345,7 +348,7 @@ Run the tests with:
 pytest -q
 ```
 
-At the time of writing, the 42 tests pass.
+At the time of writing, the 47 tests pass.
 
 ## 12. Troubleshooting
 
