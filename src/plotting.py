@@ -323,6 +323,8 @@ def plot_fl_vs_central(
     output_path: str | Path,
     seeds: Sequence[int] = (0, 1, 2),
     figsize: tuple[float, float] = (12.0, 8.0),
+    fl_label: str = "FL (K=10, IID)",
+    title: str = "FL (K=10, IID) vs centralized baseline",
 ) -> dict[str, float | int | Path]:
     """Plot one FL run against the mean ± std of centralized seeds."""
     fl_path = Path(fl_csv).expanduser()
@@ -397,7 +399,7 @@ def plot_fl_vs_central(
             linewidth=1.8,
             marker="o",
             markersize=3,
-            label="FL (K=10, IID)",
+            label=fl_label,
         )
         ax.set_title(label)
         ax.set_xlabel("Communication round / centralized epoch")
@@ -408,10 +410,11 @@ def plot_fl_vs_central(
             ax.set_ylim(0.0, 1.0)
 
     handles, labels = axes.flat[0].get_legend_handles_labels()
+    keep_labels = {"central mean", "central ±1 std", fl_label}
     keep = [
         (handle, label)
         for handle, label in zip(handles, labels)
-        if label in {"central mean", "central ±1 std", "FL (K=10, IID)"}
+        if label in keep_labels
     ]
     fig.legend(
         [item[0] for item in keep],
@@ -421,7 +424,7 @@ def plot_fl_vs_central(
         bbox_to_anchor=(0.5, -0.01),
         frameon=False,
     )
-    fig.suptitle("FL (K=10, IID) vs centralized baseline")
+    fig.suptitle(title)
     fig.tight_layout(rect=(0.0, 0.03, 1.0, 0.96))
 
     output = Path(output_path).expanduser()

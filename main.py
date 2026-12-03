@@ -1,18 +1,24 @@
 """Command-line entry point for the JC4001 FedAvg project.
 
-At this stage the only implemented experiment is ``smoke``: it verifies that
-the configuration, model and MNIST pipeline work end to end without training.
-The centralized baseline and the federated experiments will be wired in later.
+The default smoke run performs a centralized epoch and a short FedAvg run
+(K=5, 5 rounds) under ``results/smoke``. The full experiment orchestration is
+wired in later steps.
 """
 
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 
 import torch
 
 from src.config import Config, parse_config
-from src.data import load_mnist_datasets, make_loader
+from src.data import (
+    load_mnist_datasets,
+    load_partition,
+    make_loader,
+    partition_iid,
+)
 from src.model import build_model, count_parameters
 from src.utils import configure_logging, resolve_device, seed_everything
 
@@ -20,13 +26,14 @@ logger = logging.getLogger(__name__)
 
 
 def run_smoke(config: Config) -> int:
-    """Run a short end-to-end sanity check (no training yet).
+    """Run centralized 1 epoch and FedAvg K=5 for 5 rounds.
 
-    The check builds the model, loads both MNIST splits and performs one
-    forward pass. It intentionally does not update any parameters.
+    Smoke outputs go to ``<output_root>/smoke`` so they never overwrite the
+    full 3-seed / 20-round results.
     """
+    seed = config.seeds[0]
     device = resolve_device(config.device)
-    seed_everything(config.seeds[0])
+    seed_everything(seed)
 
     model = build_model(
         input_dim=config.input_dim,
@@ -40,7 +47,7 @@ def run_smoke(config: Config) -> int:
         train_set,
         batch_size=config.batch_size,
         shuffle=False,
-        seed=config.seeds[0],
+        seed=seed,
         num_workers=config.num_workers,
     )
     images, labels = next(iter(loader))
@@ -50,13 +57,59 @@ def run_smoke(config: Config) -> int:
         logits = model(images.to(device))
 
     print(f"Experiment:       {config.exp}")
-    print(f"Seeds:            {config.seeds}")
+    print(f"Smoke seed:       {seed}")
     print(f"Device:           {device}")
     print(f"Model parameters: {n_params:,}")
     print(f"Train samples:    {len(train_set):,}")
     print(f"Test samples:     {len(test_set):,}")
     print(f"Batch:            {tuple(images.shape)} -> logits {tuple(logits.shape)}")
     print(f"Batch labels:     {tuple(labels[:8].tolist())} ...")
+
+    smoke_config = replace(
+        config,
+        exp="smoke",
+        seeds=(seed,),
+        num_clients=5,
+        partition="iid",
+        rounds=5,
+        train_epochs=1,
+        fast=False,
+        output_root=config.output_root / "smoke",
+    )
+
+    partition_path = config.partitions_dir / f"K5_iid_seed{seed}.json"
+    if partition_path.exists():
+        partition = load_partition(partition_path)
+    else:
+        partition = partition_iid(len(train_set), num_clients=5, seed=seed)
+
+    from src.centralized import train_centralized
+    from src.federated import run_federated
+    from src.plotting import plot_fl_vs_central
+
+    central_results = train_centralized(smoke_config)
+    fl_result = run_federated(
+        smoke_config,
+        seed=seed,
+        partition=partition,
+        train_set=train_set,
+        test_set=test_set,
+    )
+    comparison = plot_fl_vs_central(
+        fl_csv=fl_result["csv_path"],
+        metrics_dir=smoke_config.metrics_dir,
+        output_path=smoke_config.figures_dir / "fl_vs_central_smoke.png",
+        seeds=(seed,),
+        fl_label="FedAvg (K=5, IID)",
+        title="Smoke: centralized 1 epoch vs FedAvg 5 rounds",
+    )
+
+    print(
+        f"Smoke central test acc: {central_results[0]['final_test_acc']:.4f}"
+    )
+    print(f"Smoke FL test acc:      {fl_result['final_test_acc']:.4f}")
+    print(f"Smoke figure:           {comparison['output_path']}")
+    print(f"Smoke outputs:          {smoke_config.output_root}")
     return 0
 
 

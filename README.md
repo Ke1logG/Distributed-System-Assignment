@@ -4,17 +4,17 @@ Individual coursework implementation of **Federated Averaging (FedAvg)** on
 MNIST, with a centralized baseline and experiments on the number of clients and
 on IID versus non-IID data.
 
-> **Status (2026-12-02): work in progress.**
+> **Status (2026-12-03): work in progress.**
 > Implemented so far: CPU environment, configuration, MLP model, MNIST loading,
-> offline-data fallback, a minimal `main.py` smoke check, IID/non-IID
-> partitioners with validation and tests, cached partition JSON generation,
-> partition distribution figures, the 3-seed centralized baseline
-> (98.36% ± 0.05% final test accuracy) with curves and CSV output,
-> server-side FedAvg aggregation, the client local-training loop, the
-> communication-round simulation and the IID FL sanity run (97.47% vs 98.36%
-> centralized, gap 0.89 pp). Still to come: the federated experiments and the
-> report. `--exp exp1/exp2/all` currently return a clear "not implemented"
-> message; smoke, centralized and single-FL runs are available.
+> offline-data fallback, a real default smoke run (centralized 1 epoch + FedAvg
+> K=5 for 5 rounds), IID/non-IID partitioners with validation and tests, cached
+> partition JSON generation, partition distribution figures, the 3-seed
+> centralized baseline (98.36% ± 0.05% final test accuracy) with curves and CSV
+> output, FedAvg client/server/round-loop implementation and the IID FL sanity
+> run (97.47% vs 98.36% centralized, gap 0.89 pp). Still to come: the full
+> federated experiments and the report. `--exp exp1/exp2/all` currently return a
+> clear "not implemented" message; smoke, centralized and single-FL runs are
+> available.
 
 ---
 
@@ -131,7 +131,7 @@ included in the submitted zip archive.
 These commands work with the current code:
 
 ```bash
-# End-to-end smoke check: config + model + MNIST + one forward pass
+# Default smoke: centralized 1 epoch + FedAvg K=5 for 5 rounds (~90 s)
 python main.py
 
 # Model parameter count (expected: 235,146)
@@ -173,7 +173,7 @@ Batch:            (64, 784) -> logits (64, 10)
 The default command and the centralized baseline are available now:
 
 ```bash
-python main.py                                      # smoke check (short, default)
+python main.py                                      # smoke: central 1 epoch + FL K=5, 5 rounds
 python main.py --exp central --seed 0 --train-epochs 1   # one-epoch check
 python main.py --exp central                        # 3 seeds x 20 epochs
 python main.py --exp fl --seed 0 --rounds 2         # short real FL check
@@ -194,8 +194,9 @@ python main.py --exp all          # all 15 runs
 ```
 
 At the moment, `--exp exp1`, `--exp exp2` and `--exp all` exit with a clear
-"not implemented" message. The default smoke check is intended to finish in
-under five minutes.
+"not implemented" message. The default smoke run takes about 90 seconds and
+writes its outputs to `results/smoke/` so that the full results are never
+overwritten.
 
 On the CPU used for development, the 3-seed, 20-epoch centralized baseline
 took about 17 minutes (roughly 5.5 minutes per seed). The 20-round FL sanity
@@ -208,7 +209,7 @@ results.
 
 ```text
 Distributed_System/
-├── main.py                  # CLI entry point (smoke + central dispatch)
+├── main.py                  # CLI entry point (smoke + central + FL dispatch)
 ├── src/
 │   ├── __init__.py
 │   ├── config.py            # implemented: Config dataclass + argparse
@@ -358,13 +359,13 @@ Current tests cover:
   key/shape/dtype checks and no input mutation;
 - client local training with deep-copied global state, no input mutation,
   empty-client handling and deterministic seeds;
-- a two-client, two-round federated integration test with CSV output.
+- a two-client, two-round federated integration test with CSV output;
+- FL-vs-centralized comparison plotting.
 
 Still planned:
 
-- IID FL sanity and the full experiment orchestration;
-- model output shape and parameter count;
-- a short smoke run.
+- the full experiment orchestration;
+- model output shape and parameter count.
 
 Run the tests with:
 
