@@ -4,17 +4,16 @@ Individual coursework implementation of **Federated Averaging (FedAvg)** on
 MNIST, with a centralized baseline and experiments on the number of clients and
 on IID versus non-IID data.
 
-> **Status (2026-12-03): work in progress.**
+> **Status (2026-12-05): work in progress.**
 > Implemented so far: CPU environment, configuration, MLP model, MNIST loading,
 > offline-data fallback, a real default smoke run (centralized 1 epoch + FedAvg
 > K=5 for 5 rounds), IID/non-IID partitioners with validation and tests, cached
 > partition JSON generation, partition distribution figures, the 3-seed
 > centralized baseline (98.36% ± 0.05% final test accuracy) with curves and CSV
-> output, FedAvg client/server/round-loop implementation and the IID FL sanity
-> run (97.47% vs 98.36% centralized, gap 0.89 pp). Still to come: the full
-> federated experiments and the report. `--exp exp1/exp2/all` currently return a
-> clear "not implemented" message; smoke, centralized and single-FL runs are
-> available.
+> output, FedAvg client/server/round-loop implementation, the IID FL sanity run
+> (97.47% vs 98.36% centralized, gap 0.89 pp) and experiment orchestration with
+> dry-run, result reuse and summary tables. Still to come: the actual experiment
+> runs and the report.
 
 ---
 
@@ -145,6 +144,10 @@ python -m src.data --prepare
 
 # Plot client label distributions from the cached partitions
 python -m src.plotting
+
+# Plot experiment 1 (IID, K=5/10/20) and experiment 2 (IID vs non-IID)
+python -m src.plotting --exp1
+python -m src.plotting --exp2
 ```
 
 `python -m src.data` also builds an IID K=10 partition and prints its client
@@ -184,19 +187,21 @@ python main.py --seeds 0 1 2                        # several seeds
 python main.py --device auto                        # GPU if available, otherwise CPU
 ```
 
-Once the federated experiment modules are complete, the intended interface will
-also include:
+The experiment orchestration is available now:
 
 ```bash
-python main.py --exp exp1         # clients: 5, 10, 20 (IID)
-python main.py --exp exp2         # IID vs 2-shard non-IID (K=10)
-python main.py --exp all          # all 15 runs
+python main.py --exp exp1 --dry-run   # show the 9-run plan, run nothing
+python main.py --exp exp2 --dry-run   # show the 6-run plan (IID reused)
+python main.py --exp all --dry-run    # centralized + exp1 + exp2 plan
+python main.py --exp exp1             # run/reuse K=5/10/20 (IID)
+python main.py --exp exp2             # run/reuse IID vs non-IID (K=10)
+python main.py --exp all              # run/reuse the full 15-run matrix
+python main.py --exp all --force      # force re-running existing results
 ```
 
-At the moment, `--exp exp1`, `--exp exp2` and `--exp all` exit with a clear
-"not implemented" message. The default smoke run takes about 90 seconds and
-writes its outputs to `results/smoke/` so that the full results are never
-overwritten.
+Existing per-run CSVs are reused by default; `--force` re-runs them. The
+default smoke run takes about 90 seconds and writes its outputs to
+`results/smoke/` so that the full results are never overwritten.
 
 On the CPU used for development, the 3-seed, 20-epoch centralized baseline
 took about 17 minutes (roughly 5.5 minutes per seed). The 20-round FL sanity
@@ -224,7 +229,7 @@ Distributed_System/
 │   ├── centralized.py       # implemented: centralized training loop
 │   ├── metrics.py           # implemented: loss and accuracy
 │   ├── plotting.py          # implemented: partition distribution figures
-│   ├── experiments.py       # placeholder: experiment orchestration
+│   ├── experiments.py       # implemented: exp1/exp2/all orchestration + summaries
 │   └── ...
 ├── tests/                   # unit tests (partitions, plots, baseline)
 ├── results/
@@ -360,11 +365,13 @@ Current tests cover:
 - client local training with deep-copied global state, no input mutation,
   empty-client handling and deterministic seeds;
 - a two-client, two-round federated integration test with CSV output;
-- FL-vs-centralized comparison plotting.
+- FL-vs-centralized comparison plotting;
+- multi-K and IID-vs-non-IID FL curve plotting with mean ± std bands;
+- experiment planning, dry-run, result reuse and summary CSV generation;
+- mean ± std aggregation of per-run summaries.
 
 Still planned:
 
-- the full experiment orchestration;
 - model output shape and parameter count.
 
 Run the tests with:
@@ -373,7 +380,7 @@ Run the tests with:
 pytest -q
 ```
 
-At the time of writing, the 49 tests pass.
+At the time of writing, the 57 tests pass.
 
 ## 12. Troubleshooting
 

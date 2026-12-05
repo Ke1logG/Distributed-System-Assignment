@@ -51,6 +51,8 @@ class Config:
     num_workers: int = 0
 
     fast: bool = False
+    force: bool = False
+    dry_run: bool = False
     log_level: str = "INFO"
 
     def __post_init__(self) -> None:
@@ -208,6 +210,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help="DataLoader workers; keep 0 on Windows.")
     parser.add_argument("--fast", action="store_true",
                         help="Debug mode: 10 rounds and one seed.")
+    parser.add_argument("--force", action="store_true",
+                        help="Re-run experiments even if their CSV already exists.")
+    parser.add_argument("--dry-run", dest="dry_run", action="store_true",
+                        help="Print the experiment plan without running anything.")
     parser.add_argument("--log-level", dest="log_level",
                         choices=("DEBUG", "INFO", "WARNING", "ERROR"), default="INFO",
                         help="Logging verbosity.")

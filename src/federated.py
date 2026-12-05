@@ -238,7 +238,10 @@ def run_federated(
         train_set, test_set = load_mnist_datasets(config.data_root)
 
     config.prepare_dirs()
-    config.save()
+    config.save(
+        config.configs_dir
+        / f"{config.exp}_K{config.num_clients}_{config.partition}_seed{seed}.json"
+    )
     simulator = FederatedSimulator(
         config=config,
         seed=seed,

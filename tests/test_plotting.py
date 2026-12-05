@@ -10,6 +10,8 @@ import pytest
 from src.data import partition_iid, partition_shard, save_partition
 from src.plotting import (
     plot_centralized_curves,
+    plot_exp1_curves,
+    plot_fl_group_curves,
     plot_fl_vs_central,
     plot_label_distribution,
     plot_partition_files,
@@ -186,3 +188,68 @@ def test_plot_fl_vs_central(tmp_path) -> None:
     assert output.stat().st_size > 1000
     assert summary["fl_final_test_acc"] == pytest.approx(0.90)
     assert summary["central_final_test_acc"] == pytest.approx(0.95)
+
+
+def _write_fl_curve(path, final_acc: float) -> None:
+    fieldnames = ["round", "train_loss", "train_acc", "test_loss", "test_acc"]
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames)
+        writer.writeheader()
+        for round_id in (1, 2, 3):
+            offset = 0.02 * round_id
+            writer.writerow(
+                {
+                    "round": round_id,
+                    "train_loss": 0.6 - offset,
+                    "train_acc": 0.80 + offset,
+                    "test_loss": 0.5 - offset,
+                    "test_acc": final_acc - 0.06 + offset,
+                }
+            )
+
+
+def test_plot_fl_group_curves(tmp_path) -> None:
+    metrics_dir = tmp_path / "metrics"
+    metrics_dir.mkdir()
+    groups: list[tuple[str, list[str]]] = []
+    for K, offset in ((5, 0.0), (10, -0.01)):
+        paths = []
+        for seed in (0, 1):
+            path = metrics_dir / f"fl_K{K}_iid_seed{seed}.csv"
+            _write_fl_curve(path, final_acc=0.95 + offset)
+            paths.append(str(path))
+        groups.append((f"K={K}", paths))
+
+    output = tmp_path / "exp1_curves.png"
+    result = plot_fl_group_curves(
+        groups,
+        output,
+        title="Synthetic experiment 1",
+    )
+
+    assert result == output
+    assert output.exists()
+    assert output.stat().st_size > 1000
+
+
+def test_plot_exp1_curves(tmp_path) -> None:
+    metrics_dir = tmp_path / "metrics"
+    metrics_dir.mkdir()
+    for K in (5, 10):
+        for seed in (0, 1):
+            _write_fl_curve(
+                metrics_dir / f"fl_K{K}_iid_seed{seed}.csv",
+                final_acc=0.95 - 0.01 * (K == 10),
+            )
+
+    output = tmp_path / "exp1_curves.png"
+    result = plot_exp1_curves(
+        metrics_dir,
+        output,
+        client_counts=(5, 10),
+        seeds=(0, 1),
+    )
+
+    assert result == output
+    assert output.exists()
+    assert output.stat().st_size > 1000

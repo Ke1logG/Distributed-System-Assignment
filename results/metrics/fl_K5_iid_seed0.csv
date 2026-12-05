@@ -1,0 +1,2 @@
+run_id,exp,seed,K,partition,round,local_epochs,batch_size,lr,train_loss,train_acc,test_loss,test_acc,round_time_s,cum_time_s,comm_bytes_round,comm_bytes_cum,n_params,n_samples
+fl_K5_iid_seed0,exp1,0,5,iid,1,1,64,0.01,0.28451617459456124,0.9166333333333333,0.2703889310359955,0.9204,41.02870619999885,41.02926630000002,9405840,9405840,235146,60000

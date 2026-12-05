@@ -446,6 +446,210 @@ def plot_fl_vs_central(
     }
 
 
+FL_PANELS = [
+    ("train_loss", "Train loss"),
+    ("test_loss", "Test loss"),
+    ("train_acc", "Train accuracy"),
+    ("test_acc", "Test accuracy"),
+]
+
+# Okabe-Ito colour-blind-safe categorical palette. The first three colours pass
+# the lightness, chroma, CVD-separation and contrast checks on a light surface.
+FL_COLORS = ("#0072B2", "#D55E00", "#009E73", "#CC79A7", "#56B4E9")
+
+
+def _load_fl_group(
+    paths: Sequence[str | Path],
+) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+    """Load several FL runs with the same round sequence."""
+    if not paths:
+        raise ValueError("Each group needs at least one FL CSV.")
+
+    rounds_reference: np.ndarray | None = None
+    stacked: dict[str, list[np.ndarray]] = {name: [] for name, _ in FL_PANELS}
+
+    for path in paths:
+        path = Path(path).expanduser()
+        if not path.exists():
+            raise FileNotFoundError(f"Missing FL CSV: {path}")
+        rounds, series = _read_fl_csv(path)
+        if rounds_reference is None:
+            rounds_reference = rounds
+        elif not np.array_equal(rounds_reference, rounds):
+            raise ValueError("All runs in a group must have the same rounds.")
+
+        for name, _ in FL_PANELS:
+            stacked[name].append(series[name])
+
+    assert rounds_reference is not None
+    return rounds_reference, {
+        name: np.stack(values, axis=0) for name, values in stacked.items()
+    }
+
+
+def plot_fl_group_curves(
+    groups: Sequence[tuple[str, Sequence[str | Path]]],
+    output_path: str | Path,
+    xlabel: str = "Communication round",
+    title: str = "Federated learning curves",
+    figsize: tuple[float, float] = (12.0, 8.0),
+) -> Path:
+    """Plot mean ± std train/test loss and accuracy for several FL groups.
+
+    ``groups`` is a sequence of ``(label, csv_paths)`` pairs. Each CSV path is
+    one seed; the mean and standard deviation are computed across seeds. All
+    runs must use the same round sequence so the curves share an x-axis.
+    """
+    if not groups:
+        raise ValueError("groups must not be empty.")
+    if len(groups) > len(FL_COLORS):
+        raise ValueError(
+            f"At most {len(FL_COLORS)} groups can be plotted with distinct colours."
+        )
+
+    loaded: list[
+        tuple[str, np.ndarray, dict[str, np.ndarray]]
+    ] = []
+    rounds_reference: np.ndarray | None = None
+
+    for label, paths in groups:
+        rounds, stacked = _load_fl_group(paths)
+        if rounds_reference is None:
+            rounds_reference = rounds
+        elif not np.array_equal(rounds_reference, rounds):
+            raise ValueError("All groups must have the same rounds.")
+        loaded.append((label, rounds, stacked))
+
+    assert rounds_reference is not None
+    colors = FL_COLORS[: len(loaded)]
+    fig, axes = plt.subplots(2, 2, figsize=figsize, sharex=True)
+
+    for ax, (name, panel_label) in zip(axes.flat, FL_PANELS):
+        for (label, _, stacked), color in zip(loaded, colors):
+            values = stacked[name]
+            mean = values.mean(axis=0)
+            std = values.std(axis=0)
+            ax.plot(
+                rounds_reference,
+                mean,
+                color=color,
+                linewidth=1.8,
+                marker="o",
+                markersize=3,
+                label=label,
+            )
+            if values.shape[0] > 1:
+                ax.fill_between(
+                    rounds_reference,
+                    mean - std,
+                    mean + std,
+                    color=color,
+                    alpha=0.15,
+                    linewidth=0,
+                )
+
+        ax.set_title(panel_label)
+        ax.set_xlabel(xlabel)
+        ax.set_ylabel(panel_label)
+        ax.grid(alpha=0.3)
+        ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+        if "acc" in name:
+            ax.set_ylim(0.0, 1.0)
+
+    handles, labels = axes.flat[0].get_legend_handles_labels()
+    fig.legend(
+        handles,
+        labels,
+        loc="lower center",
+        ncol=min(len(loaded), 4),
+        bbox_to_anchor=(0.5, -0.01),
+        frameon=False,
+    )
+    fig.suptitle(title)
+    fig.tight_layout(rect=(0.0, 0.03, 1.0, 0.96))
+
+    output = Path(output_path).expanduser()
+    ensure_dir(output.parent)
+    fig.savefig(output, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    return output
+
+
+def plot_exp1_curves(
+    metrics_dir: str | Path,
+    output_path: str | Path,
+    client_counts: Sequence[int] = (5, 10, 20),
+    seeds: Sequence[int] = (0, 1, 2),
+    figsize: tuple[float, float] = (12.0, 8.0),
+) -> Path:
+    """Plot experiment 1: IID FedAvg for several client counts."""
+    metrics_root = Path(metrics_dir).expanduser()
+    client_counts = tuple(int(k) for k in client_counts)
+    seeds = tuple(int(seed) for seed in seeds)
+    if not client_counts:
+        raise ValueError("client_counts must not be empty.")
+    if not seeds:
+        raise ValueError("At least one seed is required.")
+
+    groups = [
+        (
+            f"K={K}",
+            [metrics_root / f"fl_K{K}_iid_seed{seed}.csv" for seed in seeds],
+        )
+        for K in client_counts
+    ]
+    return plot_fl_group_curves(
+        groups,
+        output_path,
+        title=(
+            "Experiment 1: IID FedAvg with "
+            f"{len(seeds)} seed(s), mean ± std"
+        ),
+        figsize=figsize,
+    )
+
+
+def plot_exp2_curves(
+    metrics_dir: str | Path,
+    output_path: str | Path,
+    num_clients: int = 10,
+    seeds: Sequence[int] = (0, 1, 2),
+    figsize: tuple[float, float] = (12.0, 8.0),
+) -> Path:
+    """Plot experiment 2: IID versus non-IID FedAvg at one client count."""
+    metrics_root = Path(metrics_dir).expanduser()
+    num_clients = int(num_clients)
+    seeds = tuple(int(seed) for seed in seeds)
+    if not seeds:
+        raise ValueError("At least one seed is required.")
+
+    groups = [
+        (
+            "IID",
+            [
+                metrics_root / f"fl_K{num_clients}_iid_seed{seed}.csv"
+                for seed in seeds
+            ],
+        ),
+        (
+            "Non-IID (2-shard)",
+            [
+                metrics_root / f"fl_K{num_clients}_shard_seed{seed}.csv"
+                for seed in seeds
+            ],
+        ),
+    ]
+    return plot_fl_group_curves(
+        groups,
+        output_path,
+        title=(
+            f"Experiment 2: IID vs non-IID at K={num_clients}, "
+            f"{len(seeds)} seed(s), mean ± std"
+        ),
+        figsize=figsize,
+    )
+
+
 def _load_class_counts(path: str | Path, num_classes: int = 10) -> np.ndarray:
     """Load and validate cached class counts from a partition JSON."""
     partition = load_partition(path)
@@ -532,6 +736,29 @@ def main(argv: list[str] | None = None) -> int:
         help="Plot one FL run against the centralized mean.",
     )
     parser.add_argument(
+        "--exp1",
+        action="store_true",
+        help="Plot experiment 1 curves (IID, K=5/10/20).",
+    )
+    parser.add_argument(
+        "--exp2",
+        action="store_true",
+        help="Plot experiment 2 curves (IID vs non-IID, K=10).",
+    )
+    parser.add_argument(
+        "--client-counts",
+        type=int,
+        nargs="+",
+        default=(5, 10, 20),
+        help="Client counts shown by --exp1.",
+    )
+    parser.add_argument(
+        "--clients",
+        type=int,
+        default=10,
+        help="Number of clients shown by --exp2.",
+    )
+    parser.add_argument(
         "--fl",
         default=str(PROJECT_ROOT / "results" / "metrics" / "fl_K10_iid_seed0.csv"),
         help="FL CSV used by --fl-vs-central.",
@@ -561,6 +788,26 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--num-classes", type=int, default=10, help="Number of classes.")
     args = parser.parse_args(argv)
+
+    if args.exp1:
+        output = plot_exp1_curves(
+            metrics_dir=args.metrics,
+            output_path=Path(args.out) / "exp1_curves.png",
+            client_counts=args.client_counts,
+            seeds=args.seeds,
+        )
+        print(f"exp1_curves: {output}")
+        return 0
+
+    if args.exp2:
+        output = plot_exp2_curves(
+            metrics_dir=args.metrics,
+            output_path=Path(args.out) / "exp2_curves.png",
+            num_clients=args.clients,
+            seeds=args.seeds,
+        )
+        print(f"exp2_curves: {output}")
+        return 0
 
     if args.fl_vs_central:
         summary = plot_fl_vs_central(

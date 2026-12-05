@@ -176,11 +176,40 @@ def main(argv: list[str] | None = None) -> int:
             )
         return 0
 
-    logger.error(
-        "Experiment %r is not implemented yet. "
-        "Only smoke, centralized and single-FL runs are available at this stage.",
-        config.exp,
-    )
+    if config.exp in {"exp1", "exp2", "all"}:
+        from src.experiments import run_all, run_exp1, run_exp2
+
+        if config.exp == "exp1":
+            records = run_exp1(config)
+            if config.dry_run:
+                return 0
+            print(
+                f"exp1: {len(records)} runs -> "
+                f"{config.metrics_dir / 'exp1_summary.csv'}"
+            )
+            return 0
+
+        if config.exp == "exp2":
+            records = run_exp2(config)
+            if config.dry_run:
+                return 0
+            print(
+                f"exp2: {len(records)} runs -> "
+                f"{config.metrics_dir / 'exp2_summary.csv'}"
+            )
+            return 0
+
+        result = run_all(config)
+        if config.dry_run:
+            return 0
+        print(
+            f"all: exp1={len(result['exp1'])} records, "
+            f"exp2={len(result['exp2'])} records, "
+            f"summary={result['all_summary']}"
+        )
+        return 0
+
+    logger.error("Experiment %r is not implemented.", config.exp)
     return 2
 
 

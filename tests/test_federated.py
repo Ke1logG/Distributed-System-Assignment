@@ -68,4 +68,6 @@ def test_run_federated_two_clients_two_rounds(tmp_path) -> None:
     assert set(FL_CSV_FIELDS).issubset(rows[0].keys())
     assert [int(row["round"]) for row in rows] == [1, 2]
     assert all(float(row["test_acc"]) >= 0.0 for row in rows)
-    assert (tmp_path / "results" / "configs" / "fl_seed0.json").exists()
+    assert (
+        tmp_path / "results" / "configs" / "fl_K2_iid_seed0.json"
+    ).exists()
