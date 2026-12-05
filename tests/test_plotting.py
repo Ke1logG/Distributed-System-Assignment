@@ -16,6 +16,7 @@ from src.plotting import (
     plot_label_distribution,
     plot_partition_files,
     plot_partition_grid,
+    plot_per_class_accuracy,
 )
 
 
@@ -226,6 +227,43 @@ def test_plot_fl_group_curves(tmp_path) -> None:
         output,
         title="Synthetic experiment 1",
     )
+
+    assert result == output
+    assert output.exists()
+    assert output.stat().st_size > 1000
+
+
+def _write_per_class(path, num_classes: int, base: float) -> None:
+    fieldnames = ["class_id", "correct", "total", "accuracy"]
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames)
+        writer.writeheader()
+        for class_id in range(num_classes):
+            accuracy = base - 0.01 * class_id
+            writer.writerow(
+                {
+                    "class_id": class_id,
+                    "correct": int(accuracy * 1000),
+                    "total": 1000,
+                    "accuracy": accuracy,
+                }
+            )
+
+
+def test_plot_per_class_accuracy(tmp_path) -> None:
+    metrics_dir = tmp_path / "metrics"
+    metrics_dir.mkdir()
+    groups: list[tuple[str, list[str]]] = []
+    for label, base in (("IID", 0.99), ("Non-IID", 0.90)):
+        paths = []
+        for seed in (0, 1):
+            path = metrics_dir / f"{label}_{seed}.csv"
+            _write_per_class(path, num_classes=10, base=base - 0.001 * seed)
+            paths.append(str(path))
+        groups.append((label, paths))
+
+    output = tmp_path / "per_class.png"
+    result = plot_per_class_accuracy(groups, output, num_classes=10)
 
     assert result == output
     assert output.exists()

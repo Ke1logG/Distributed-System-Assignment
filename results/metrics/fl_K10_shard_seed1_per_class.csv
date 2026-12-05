@@ -1,0 +1,11 @@
+run_id,exp,seed,K,partition,class_id,correct,total,accuracy
+fl_K10_shard_seed1,exp2,1,10,shard,0,960,980,0.9795918367346939
+fl_K10_shard_seed1,exp2,1,10,shard,1,1116,1135,0.9832599118942731
+fl_K10_shard_seed1,exp2,1,10,shard,2,957,1032,0.9273255813953488
+fl_K10_shard_seed1,exp2,1,10,shard,3,954,1010,0.9445544554455445
+fl_K10_shard_seed1,exp2,1,10,shard,4,942,982,0.9592668024439919
+fl_K10_shard_seed1,exp2,1,10,shard,5,821,892,0.9204035874439462
+fl_K10_shard_seed1,exp2,1,10,shard,6,888,958,0.9269311064718163
+fl_K10_shard_seed1,exp2,1,10,shard,7,948,1028,0.9221789883268483
+fl_K10_shard_seed1,exp2,1,10,shard,8,792,974,0.813141683778234
+fl_K10_shard_seed1,exp2,1,10,shard,9,792,1009,0.7849355797819624

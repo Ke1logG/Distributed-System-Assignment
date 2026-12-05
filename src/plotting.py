@@ -650,6 +650,146 @@ def plot_exp2_curves(
     )
 
 
+def _read_per_class_csv(
+    path: str | Path,
+    num_classes: int,
+) -> np.ndarray:
+    """Read one ``*_per_class.csv`` file into an accuracy array."""
+    with Path(path).expanduser().open("r", encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    if not rows:
+        raise ValueError(f"{path} contains no per-class rows.")
+    missing = [name for name in ("class_id", "accuracy") if name not in rows[0]]
+    if missing:
+        raise ValueError(f"{path} is missing columns: {missing}")
+
+    accuracies = np.full(num_classes, np.nan, dtype=float)
+    for row in rows:
+        class_id = int(row["class_id"])
+        if not 0 <= class_id < num_classes:
+            raise ValueError(f"class_id {class_id} outside 0..{num_classes - 1}.")
+        accuracies[class_id] = float(row["accuracy"])
+    if np.isnan(accuracies).any():
+        raise ValueError(f"{path} does not contain all {num_classes} classes.")
+    return accuracies
+
+
+def plot_per_class_accuracy(
+    groups: Sequence[tuple[str, Sequence[str | Path]]],
+    output_path: str | Path,
+    num_classes: int = 10,
+    title: str = "Per-class test accuracy",
+    figsize: tuple[float, float] = (10.0, 5.0),
+) -> Path:
+    """Plot grouped per-class test accuracy with mean ± std across seeds."""
+    if not groups:
+        raise ValueError("groups must not be empty.")
+    if len(groups) > len(FL_COLORS):
+        raise ValueError(
+            f"At most {len(FL_COLORS)} groups can be plotted with distinct colours."
+        )
+
+    loaded: list[tuple[str, np.ndarray, np.ndarray]] = []
+    has_multiple_seeds = False
+    for label, paths in groups:
+        if not paths:
+            raise ValueError(f"Group {label!r} has no per-class CSVs.")
+        values = np.stack(
+            [_read_per_class_csv(path, num_classes) for path in paths],
+            axis=0,
+        )
+        has_multiple_seeds = has_multiple_seeds or values.shape[0] > 1
+        loaded.append((label, values.mean(axis=0), values.std(axis=0)))
+
+    x = np.arange(num_classes)
+    width = 0.8 / len(loaded)
+    fig, ax = plt.subplots(figsize=figsize)
+
+    for index, ((label, mean, std), color) in enumerate(zip(loaded, FL_COLORS)):
+        offset = (index - (len(loaded) - 1) / 2) * width
+        ax.bar(
+            x + offset,
+            mean,
+            width=width * 0.92,
+            color=color,
+            label=label,
+            yerr=std if has_multiple_seeds else None,
+            capsize=2,
+            error_kw={"elinewidth": 0.8, "ecolor": "#444444"},
+        )
+
+    ax.set_xticks(x)
+    ax.set_xticklabels([str(class_id) for class_id in range(num_classes)])
+    ax.set_xlabel("Digit")
+    ax.set_ylabel("Test accuracy")
+    ax.set_ylim(0.0, 1.0)
+    ax.set_title(title)
+    ax.grid(axis="y", alpha=0.3)
+    ax.legend(frameon=False)
+    fig.tight_layout()
+
+    output = Path(output_path).expanduser()
+    ensure_dir(output.parent)
+    fig.savefig(output, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    return output
+
+
+def plot_exp2_per_class(
+    metrics_dir: str | Path,
+    output_path: str | Path,
+    num_clients: int = 10,
+    seeds: Sequence[int] = (0, 1, 2),
+    num_classes: int = 10,
+    include_iid: bool = True,
+    iid_metrics_dir: str | Path | None = None,
+    figsize: tuple[float, float] = (10.0, 5.0),
+) -> Path:
+    """Plot experiment 2 per-class accuracy: IID vs non-IID.
+
+    ``iid_metrics_dir`` allows the IID reference to live in another results
+    directory (for example when per-class metrics were added after the main
+    experiment was already run).
+    """
+    metrics_root = Path(metrics_dir).expanduser()
+    iid_root = (
+        Path(iid_metrics_dir).expanduser()
+        if iid_metrics_dir is not None
+        else metrics_root
+    )
+    num_clients = int(num_clients)
+    seeds = tuple(int(seed) for seed in seeds)
+    if not seeds:
+        raise ValueError("At least one seed is required.")
+
+    group_specs: list[tuple[str, Path, str]] = []
+    if include_iid:
+        group_specs.append(("IID", iid_root, "iid"))
+    group_specs.append(("Non-IID (2-shard)", metrics_root, "shard"))
+
+    groups = [
+        (
+            label,
+            [
+                root
+                / f"fl_K{num_clients}_{partition}_seed{seed}_per_class.csv"
+                for seed in seeds
+            ],
+        )
+        for label, root, partition in group_specs
+    ]
+    return plot_per_class_accuracy(
+        groups,
+        output_path,
+        num_classes=num_classes,
+        title=(
+            f"Experiment 2: per-class test accuracy at K={num_clients} "
+            f"({len(seeds)} seed(s), mean ± std)"
+        ),
+        figsize=figsize,
+    )
+
+
 def _load_class_counts(path: str | Path, num_classes: int = 10) -> np.ndarray:
     """Load and validate cached class counts from a partition JSON."""
     partition = load_partition(path)
@@ -746,6 +886,21 @@ def main(argv: list[str] | None = None) -> int:
         help="Plot experiment 2 curves (IID vs non-IID, K=10).",
     )
     parser.add_argument(
+        "--exp2-per-class",
+        action="store_true",
+        help="Plot experiment 2 per-class accuracy (needs *_per_class.csv).",
+    )
+    parser.add_argument(
+        "--no-iid",
+        action="store_true",
+        help="For --exp2-per-class, plot only the non-IID group.",
+    )
+    parser.add_argument(
+        "--iid-metrics",
+        default=None,
+        help="Optional metrics directory for the IID per-class reference.",
+    )
+    parser.add_argument(
         "--client-counts",
         type=int,
         nargs="+",
@@ -807,6 +962,18 @@ def main(argv: list[str] | None = None) -> int:
             seeds=args.seeds,
         )
         print(f"exp2_curves: {output}")
+        return 0
+
+    if args.exp2_per_class:
+        output = plot_exp2_per_class(
+            metrics_dir=args.metrics,
+            output_path=Path(args.out) / "exp2_per_class.png",
+            num_clients=args.clients,
+            seeds=args.seeds,
+            include_iid=not args.no_iid,
+            iid_metrics_dir=args.iid_metrics,
+        )
+        print(f"exp2_per_class: {output}")
         return 0
 
     if args.fl_vs_central:

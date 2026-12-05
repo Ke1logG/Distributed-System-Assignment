@@ -12,9 +12,9 @@ on IID versus non-IID data.
 > centralized baseline (98.36% ± 0.05% final test accuracy) with curves and CSV
 > output, FedAvg client/server/round-loop implementation, the IID FL sanity run
 > (97.47% vs 98.36% centralized, gap 0.89 pp), experiment orchestration with
-> dry-run, result reuse and summary tables, and experiment 1 (K=5/10/20, 9 runs;
-> final test accuracy 98.05% / 97.48% / 96.30%). Still to come: experiment 2,
-> Part 5 and the report.
+> dry-run, result reuse and summary tables, experiment 1 (K=5/10/20, 9 runs;
+> final test accuracy 98.05% / 97.48% / 96.30%) and experiment 2 (K=10, IID
+> 97.48% vs non-IID 91.46%). Still to come: Part 5 and the report.
 
 ---
 
@@ -149,6 +149,9 @@ python -m src.plotting
 # Plot experiment 1 (IID, K=5/10/20) and experiment 2 (IID vs non-IID)
 python -m src.plotting --exp1
 python -m src.plotting --exp2
+python -m src.plotting --exp2-per-class   # needs *_per_class.csv
+python -m src.plotting --exp2-per-class \
+    --iid-metrics results/per_class_iid/metrics   # IID reference elsewhere
 ```
 
 `python -m src.data` also builds an IID K=10 partition and prints its client
@@ -374,6 +377,54 @@ results/metrics/exp1_summary_mean.csv
 results/figures/exp1_curves.png
 ```
 
+Experiment 2 is complete: K=10, IID versus 2-shard non-IID, 3 seeds, 20 rounds.
+The IID runs are reused from experiment 1.
+
+| Partition | Final test accuracy | Best test accuracy | First ≥95% | First ≥90% |
+|---|---|---|---|---|
+| IID | 0.9748 ± 0.0007 | 0.9748 ± 0.0007 | round 6 | round 2 |
+| Non-IID (2-shard) | 0.9146 ± 0.0044 | 0.9193 ± 0.0006 | not reached in 20 rounds | round 15 |
+
+The non-IID runs show clear client drift: after round 1 the global model is
+only about 47% accurate, and the curve oscillates before climbing. The mean
+curve peaks at about 91.9% around round 19, so 20 rounds are not enough for
+this partition to reach the IID level; the final accuracy gap is **6.0
+percentage points**. Communication volume is the same as IID at K=10
+(376.2 MB per run) because only the data partition changes.
+
+Per-class analysis shows that non-IID hurts some digits much more than others.
+The IID per-class reference was re-run with the same configuration (final
+accuracies 0.9747 / 0.9740 / 0.9758, matching experiment 1 exactly) because the
+original experiment-1 CSVs predate per-class logging.
+
+| Digit | IID | Non-IID | Gap |
+|---|---|---|---|
+| 0 | 98.74% | 96.56% | 2.18 pp |
+| 1 | 98.97% | 98.80% | 0.18 pp |
+| 2 | 97.25% | 92.89% | 4.36 pp |
+| 3 | 97.85% | 93.96% | 3.89 pp |
+| 4 | 97.45% | 94.30% | 3.16 pp |
+| 5 | 96.11% | 89.65% | 6.46 pp |
+| 6 | 97.60% | 93.91% | 3.69 pp |
+| 7 | 96.89% | 92.41% | 4.47 pp |
+| 8 | 96.95% | 84.19% | 12.77 pp |
+| 9 | 96.70% | 76.84% | **19.85 pp** |
+
+Digit 9 is the clearest casualty of the 2-shard split; digit 1 is almost
+unaffected. This is consistent with client drift concentrating errors on
+classes whose local data is less representative.
+
+Outputs:
+
+```text
+results/metrics/exp2_summary.csv
+results/metrics/exp2_summary_mean.csv
+results/metrics/fl_K10_shard_seed*_per_class.csv
+results/per_class_iid/metrics/fl_K10_iid_seed*_per_class.csv
+results/figures/exp2_curves.png
+results/figures/exp2_per_class.png   # IID vs non-IID
+```
+
 ## 11. Testing
 
 Current tests cover:
@@ -393,6 +444,7 @@ Current tests cover:
 - a two-client, two-round federated integration test with CSV output;
 - FL-vs-centralized comparison plotting;
 - multi-K and IID-vs-non-IID FL curve plotting with mean ± std bands;
+- per-class test accuracy computation and grouped bar plotting;
 - experiment planning, dry-run, result reuse and summary CSV generation;
 - mean ± std aggregation of per-run summaries.
 
@@ -406,7 +458,7 @@ Run the tests with:
 pytest -q
 ```
 
-At the time of writing, the 57 tests pass.
+At the time of writing, the 60 tests pass.
 
 ## 12. Troubleshooting
 

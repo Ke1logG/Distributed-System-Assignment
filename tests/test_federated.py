@@ -10,7 +10,11 @@ from torch.utils.data import TensorDataset
 
 from src.config import Config
 from src.data import partition_iid
-from src.federated import FL_CSV_FIELDS, run_federated
+from src.federated import (
+    FL_CSV_FIELDS,
+    PER_CLASS_CSV_FIELDS,
+    run_federated,
+)
 
 
 def test_run_federated_two_clients_two_rounds(tmp_path) -> None:
@@ -71,3 +75,12 @@ def test_run_federated_two_clients_two_rounds(tmp_path) -> None:
     assert (
         tmp_path / "results" / "configs" / "fl_K2_iid_seed0.json"
     ).exists()
+
+    per_class_path = Path(result["per_class_path"])
+    assert per_class_path.exists()
+    with per_class_path.open("r", encoding="utf-8", newline="") as handle:
+        per_class_rows = list(csv.DictReader(handle))
+    assert len(per_class_rows) == 2
+    assert set(PER_CLASS_CSV_FIELDS).issubset(per_class_rows[0].keys())
+    assert {int(row["class_id"]) for row in per_class_rows} == {0, 1}
+    assert sum(int(row["total"]) for row in per_class_rows) == 20

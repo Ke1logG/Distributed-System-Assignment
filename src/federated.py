@@ -18,7 +18,7 @@ from .data import (
     make_loader,
     partition_filename,
 )
-from .metrics import evaluate
+from .metrics import evaluate, per_class_accuracy
 from .model import build_model, clone_state_dict, count_parameters
 from .server import FedAvgServer
 from .utils import CSVLogger, make_run_id, resolve_device, seed_everything
@@ -45,6 +45,18 @@ FL_CSV_FIELDS = [
     "comm_bytes_cum",
     "n_params",
     "n_samples",
+]
+
+PER_CLASS_CSV_FIELDS = [
+    "run_id",
+    "exp",
+    "seed",
+    "K",
+    "partition",
+    "class_id",
+    "correct",
+    "total",
+    "accuracy",
 ]
 
 
@@ -196,11 +208,35 @@ class FederatedSimulator:
                     test_result.accuracy,
                 )
 
+        per_class = per_class_accuracy(
+            self.model,
+            self.test_loader,
+            self.device,
+            config.num_classes,
+        )
+        per_class_path = config.metrics_dir / f"{run_id}_per_class.csv"
+        with CSVLogger(per_class_path, PER_CLASS_CSV_FIELDS) as csv_logger:
+            for class_id, values in per_class.items():
+                csv_logger.log(
+                    {
+                        "run_id": run_id,
+                        "exp": config.exp,
+                        "seed": self.seed,
+                        "K": config.num_clients,
+                        "partition": config.partition,
+                        "class_id": class_id,
+                        "correct": values["correct"],
+                        "total": values["total"],
+                        "accuracy": values["accuracy"],
+                    }
+                )
+
         wall_time = time.perf_counter() - start_time
         return {
             "seed": self.seed,
             "run_id": run_id,
             "csv_path": csv_path,
+            "per_class_path": per_class_path,
             "rounds": config.rounds,
             "K": config.num_clients,
             "partition": config.partition,
