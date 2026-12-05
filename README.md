@@ -11,9 +11,10 @@ on IID versus non-IID data.
 > partition JSON generation, partition distribution figures, the 3-seed
 > centralized baseline (98.36% ± 0.05% final test accuracy) with curves and CSV
 > output, FedAvg client/server/round-loop implementation, the IID FL sanity run
-> (97.47% vs 98.36% centralized, gap 0.89 pp) and experiment orchestration with
-> dry-run, result reuse and summary tables. Still to come: the actual experiment
-> runs and the report.
+> (97.47% vs 98.36% centralized, gap 0.89 pp), experiment orchestration with
+> dry-run, result reuse and summary tables, and experiment 1 (K=5/10/20, 9 runs;
+> final test accuracy 98.05% / 97.48% / 96.30%). Still to come: experiment 2,
+> Part 5 and the report.
 
 ---
 
@@ -347,6 +348,31 @@ results/figures/fl_vs_central_iid.png
 
 FL converges more slowly and has a higher train loss than centralized training,
 but the final test accuracy is close under IID data.
+
+Experiment 1 is complete: 9 runs (K=5/10/20, IID, 3 seeds, 20 rounds). The
+K=10 seed-0 sanity run was reused.
+
+| K | Final test accuracy (mean ± std) | Wall-clock (mean ± std) | Communication per run |
+|---|---|---|---|
+| 5 | 0.9805 ± 0.0005 | 720 ± 188 s | 188.1 MB |
+| 10 | 0.9748 ± 0.0007 | 656 ± 301 s | 376.2 MB |
+| 20 | 0.9630 ± 0.0011 | 801 ± 54 s | 752.5 MB |
+
+At a fixed 20-round budget, fewer clients reach a higher accuracy: each K=5
+client performs about 188 local SGD steps per round, while each K=20 client
+performs about 47, so the K=20 model is still improving when training stops.
+The communication volume grows linearly with K
+(`2 × K × 235,146 × 4` bytes per round). Wall-clock times are indicative only:
+the runs shared the machine with other work, so they are not a controlled
+timing benchmark.
+
+Outputs:
+
+```text
+results/metrics/exp1_summary.csv
+results/metrics/exp1_summary_mean.csv
+results/figures/exp1_curves.png
+```
 
 ## 11. Testing
 

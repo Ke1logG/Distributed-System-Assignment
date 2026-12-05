@@ -1,0 +1,39 @@
+{
+  "config": {
+    "exp": "exp1",
+    "seeds": [
+      2
+    ],
+    "data_root": "D:\\分布式系统\\Distributed_System\\data",
+    "output_root": "D:\\分布式系统\\Distributed_System\\results",
+    "device": "cpu",
+    "num_clients": 10,
+    "client_counts": [
+      5,
+      10,
+      20
+    ],
+    "partition": "iid",
+    "shards_per_client": 2,
+    "rounds": 20,
+    "local_epochs": 1,
+    "batch_size": 64,
+    "eval_batch_size": 1000,
+    "lr": 0.01,
+    "momentum": 0.9,
+    "weight_decay": 0.0,
+    "train_epochs": 20,
+    "input_dim": 784,
+    "hidden_dims": [
+      256,
+      128
+    ],
+    "num_classes": 10,
+    "num_workers": 0,
+    "fast": false,
+    "force": false,
+    "dry_run": false,
+    "log_level": "INFO"
+  },
+  "git_commit": "23804c6"
+}

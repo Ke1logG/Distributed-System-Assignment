@@ -1,0 +1,10 @@
+run_id,exp,seed,K,partition,rounds,final_test_acc,best_test_acc,wall_time_s,comm_bytes_total,n_params,csv_path,reused
+fl_K5_iid_seed0,exp1,0,5,iid,20,0.9802,0.9802,454.21478449999995,188116800,235146,D:\分布式系统\Distributed_System\results\metrics\fl_K5_iid_seed0.csv,1
+fl_K5_iid_seed1,exp1,1,5,iid,20,0.98,0.98,843.0384988000005,188116800,235146,D:\分布式系统\Distributed_System\results\metrics\fl_K5_iid_seed1.csv,1
+fl_K5_iid_seed2,exp1,2,5,iid,20,0.9812,0.9812,862.9436763000012,188116800,235146,D:\分布式系统\Distributed_System\results\metrics\fl_K5_iid_seed2.csv,1
+fl_K10_iid_seed0,exp1,0,10,iid,20,0.9747,0.9747,230.39121289999457,376233600,235146,D:\分布式系统\Distributed_System\results\metrics\fl_K10_iid_seed0.csv,1
+fl_K10_iid_seed1,exp1,1,10,iid,20,0.974,0.974,883.5920412000014,376233600,235146,D:\分布式系统\Distributed_System\results\metrics\fl_K10_iid_seed1.csv,1
+fl_K10_iid_seed2,exp1,2,10,iid,20,0.9758,0.9758,854.4794748000022,376233600,235146,D:\分布式系统\Distributed_System\results\metrics\fl_K10_iid_seed2.csv,1
+fl_K20_iid_seed0,exp1,0,20,iid,20,0.9644,0.9644,876.4111701999973,752467200,235146,D:\分布式系统\Distributed_System\results\metrics\fl_K20_iid_seed0.csv,1
+fl_K20_iid_seed1,exp1,1,20,iid,20,0.9616,0.9616,764.5602623999985,752467200,235146,D:\分布式系统\Distributed_System\results\metrics\fl_K20_iid_seed1.csv,1
+fl_K20_iid_seed2,exp1,2,20,iid,20,0.963,0.963,760.6620828999985,752467200,235146,D:\分布式系统\Distributed_System\results\metrics\fl_K20_iid_seed2.csv,1
